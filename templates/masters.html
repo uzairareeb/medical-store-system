@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Companies &amp; Categories{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>Companies &amp; Categories</h2></div></div>
+<div class="grid two">
+  {% for kind, title, items in [('company','Companies',companies),('category','Categories',categories)] %}
+  <div class="card">
+    <h3>{{ title }}</h3>
+    <form method="post" class="toolbar">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="action" value="add">
+      <input name="name" required placeholder="New {{ kind }} name" style="flex:1">
+      <button class="btn" type="submit">Add</button>
+    </form>
+    {% if items %}
+    <table>{% for it in items %}
+      <tr><td>{{ it.name }}</td>
+      <td class="num"><form method="post" onsubmit="return confirm('Delete {{ it.name }}?')">
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <input type="hidden" name="action" value="delete">
+        <input type="hidden" name="item_id" value="{{ it.id }}">
+        <button class="btn small danger" type="submit">Delete</button></form></td></tr>
+    {% endfor %}</table>
+    {% else %}<p class="empty">None yet.</p>{% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}

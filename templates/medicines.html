@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Medicines{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h2>Medicines</h2><p>{{ medicines|length }} medicine(s)</p></div>
+  {% if user.role=='admin' %}<a class="btn" href="{{ url_for('medicine_new') }}">+ Add Medicine</a>{% endif %}
+</div>
+<form class="toolbar" method="get">
+  <input name="q" value="{{ q }}" placeholder="Search name, generic, barcode…">
+  <select name="company_id"><option value="">All Companies</option>
+    {% for co in companies %}<option value="{{ co.id }}" {{ 'selected' if company_id==co.id|string }}>{{ co.name }}</option>{% endfor %}</select>
+  <select name="category_id"><option value="">All Categories</option>
+    {% for ca in categories %}<option value="{{ ca.id }}" {{ 'selected' if category_id==ca.id|string }}>{{ ca.name }}</option>{% endfor %}</select>
+  <button class="btn secondary" type="submit">Filter</button>
+  <a class="btn secondary" href="{{ url_for('medicines') }}">Clear</a>
+</form>
+<div class="card">
+{% if medicines %}
+<table><tr><th>Medicine</th><th>Generic</th><th>Company</th><th>Category</th>
+  <th>Rack</th><th>Pack / Strip</th><th class="num">Stock (units)</th><th></th></tr>
+  {% for m in medicines %}
+  <tr>
+    <td><b>{{ m.name }}</b> {{ m.strength }}<br><span class="muted">{{ m.dosage_form }}{% if m.barcode %} · {{ m.barcode }}{% endif %}</span></td>
+    <td>{{ m.generic_name or '—' }}</td><td>{{ m.company_name or '—' }}</td>
+    <td>{{ m.category_name or '—' }}</td><td>{{ m.rack or '—' }}</td>
+    <td>{{ m.pack_size }} / {{ m.strip_size }}</td>
+    <td class="num">{% if m.stock_qty <= m.reorder_level %}<span class="badge low">{{ m.stock_qty }}</span>{% else %}{{ m.stock_qty }}{% endif %}</td>
+    <td style="white-space:nowrap">
+      {% if user.role=='admin' %}
+      <a href="{{ url_for('medicine_edit', med_id=m.id) }}">Edit</a> ·
+      <form method="post" action="{{ url_for('medicine_delete', med_id=m.id) }}" style="display:inline"
+            onsubmit="return confirm('Remove {{ m.name }} from active medicines?')">
+        <button type="submit" style="border:0;background:none;color:var(--red);cursor:pointer;padding:0;font-size:14px">Delete</button>
+      </form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}<p class="empty">No medicines found.</p>{% endif %}
+</div>
+{% endblock %}

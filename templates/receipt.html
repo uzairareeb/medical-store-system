@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Receipt {{ sale.invoice_no }}{% endblock %}
+{% block content %}
+<div class="page-head no-print"><div><h2>Receipt</h2><p>{{ sale.invoice_no }}</p></div>
+<div>
+  <a class="btn secondary" href="{{ url_for('receipt', sale_id=sale.id, style='thermal') }}">80mm Thermal</a>
+  <a class="btn secondary" href="{{ url_for('receipt', sale_id=sale.id, style='a4') }}">A4</a>
+  <button class="btn" onclick="window.print()">🖨 Print</button>
+  <a class="btn secondary" href="{{ url_for('returns', invoice=sale.invoice_no) }}">Return Items</a>
+  <a class="btn secondary" href="{{ url_for('pos') }}">New Sale</a>
+</div></div>
+
+<div class="receipt {{ 'a4' if style=='a4' else '' }}">
+  <h2>{{ settings.store_name }}</h2>
+  <div class="center">{{ settings.address or '' }}{% if settings.phone %}<br>Phone: {{ settings.phone }}{% endif %}</div>
+  <hr>
+  <div>Invoice: <b>{{ sale.invoice_no }}</b><br>
+  Date: {{ fdate(sale.sale_date) }}<br>
+  Customer: {{ sale.customer_name or 'Walk-in' }}{% if sale.customer_phone %} ({{ sale.customer_phone }}){% endif %}<br>
+  Cashier: {{ sale.created_by }}</div>
+  <hr>
+  <table>
+    <tr><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Amount</th></tr>
+    {% for i in items %}
+    <tr><td>{{ i.med_name }} {{ i.strength }}<br>
+        <span class="muted">Batch {{ i.batch_no }} · Exp {{ fdate(i.expiry_date) }}</span></td>
+      <td class="num">{{ i.qty_units }}</td>
+      <td class="num">{{ rs(i.sale_price) }}</td>
+      <td class="num">{{ rs(i.line_total) }}</td></tr>
+    {% endfor %}
+  </table>
+  <hr>
+  <div class="totals">
+    <div><span>Subtotal</span><span>{{ rs(sale.subtotal) }}</span></div>
+    {% if sale.discount_amount|float > 0 %}
+    <div><span>Discount</span><span>- {{ rs(sale.discount_amount) }}</span></div>{% endif %}
+    <div class="grand"><span>Total</span><span>{{ rs(sale.total) }}</span></div>
+    <div><span>Paid</span><span>{{ rs(sale.paid) }}</span></div>
+    {% if sale.due|float > 0 %}<div><span><b>Udhaar Due</b></span><span><b>{{ rs(sale.due) }}</b></span></div>{% endif %}
+  </div>
+  {% if returns %}
+  <hr><b>Returns:</b>
+  {% for r in returns %}
+  <div>{{ fdate(r.return_date) }} — {{ rs(r.total_amount) }}
+    (cash refund {{ rs(r.cash_refunded) }}{% if r.due_adjusted|float > 0 %}, udhaar adjusted {{ rs(r.due_adjusted) }}{% endif %})</div>
+  {% endfor %}
+  {% endif %}
+  <hr>
+  <div class="center">{{ settings.receipt_footer or '' }}<br>
+  <span class="muted">Medicines once sold can be returned with this receipt.</span></div>
+</div>
+{% endblock %}

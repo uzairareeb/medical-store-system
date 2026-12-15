@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Login · Medical Store System</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card">
+    <div class="mark">+</div>
+    <h1>{{ settings.store_name or 'City Medical Store' }}</h1>
+    <p>Medical Store Management System</p>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="flash {{ category }}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+    <form method="post">
+      <div class="field"><label>Username</label>
+        <input name="username" required autofocus autocomplete="username"></div>
+      <div class="field"><label>Password</label>
+        <input name="password" type="password" required autocomplete="current-password"></div>
+      <button class="btn" type="submit">Log In</button>
+    </form>
+    <div class="demo-note">Demo logins — Admin: <b>admin / admin123</b> ·
+      Cashier: <b>cashier / cashier123</b><br>Change passwords in Settings after first login.</div>
+  </div>
+</div>
+</body>
+</html>

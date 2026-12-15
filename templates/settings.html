@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}Settings &amp; Users{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>Settings &amp; Users</h2></div></div>
+<div class="grid two">
+  <div>
+    <div class="card"><h3>Store Settings</h3>
+      <form method="post">
+        <input type="hidden" name="action" value="store">
+        <div class="field"><label>Store Name *</label>
+          <input name="store_name" required value="{{ settings.store_name }}"></div>
+        <div class="field"><label>Address</label>
+          <input name="address" value="{{ settings.address or '' }}"></div>
+        <div class="field"><label>Phone</label>
+          <input name="phone" value="{{ settings.phone or '' }}"></div>
+        <div class="field"><label>Receipt Footer</label>
+          <input name="receipt_footer" value="{{ settings.receipt_footer or '' }}"></div>
+        <div class="field"><label>Near-Expiry Alert (days)</label>
+          <input name="near_expiry_days" type="number" min="1" max="365"
+                 value="{{ settings.near_expiry_days }}"></div>
+        <button class="btn" type="submit">Save Settings</button>
+      </form>
+    </div>
+    <div class="card"><h3>Change My Password</h3>
+      <form method="post">
+        <input type="hidden" name="action" value="password">
+        <div class="field"><label>Current Password</label>
+          <input name="current_password" type="password" required></div>
+        <div class="field"><label>New Password</label>
+          <input name="new_password" type="password" required minlength="6"></div>
+        <div class="field"><label>Confirm New Password</label>
+          <input name="confirm_password" type="password" required minlength="6"></div>
+        <button class="btn" type="submit">Change Password</button>
+      </form>
+    </div>
+    <div class="card"><h3>Backup</h3>
+      <p class="muted">Download a full JSON backup of all data (passwords excluded).
+      Keep a copy outside the system.</p>
+      <a class="btn" href="{{ url_for('backup') }}">⬇ Download JSON Backup</a>
+    </div>
+  </div>
+  <div>
+    <div class="card"><h3>Users</h3>
+      <table><tr><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr>
+        {% for u in users %}
+        <tr><td><b>{{ u.username }}</b></td>
+          <td><span class="badge role">{{ u.role }}</span></td>
+          <td>{{ 'Active' if u.active else 'Inactive' }}</td>
+          <td>
+            <form method="post" style="display:inline">
+              <input type="hidden" name="action" value="toggle_user">
+              <input type="hidden" name="user_id" value="{{ u.id }}">
+              <button class="btn small secondary" type="submit">
+                {{ 'Deactivate' if u.active else 'Activate' }}</button>
+            </form>
+            <form method="post" style="display:inline-flex;gap:5px;margin-top:5px">
+              <input type="hidden" name="action" value="reset_password">
+              <input type="hidden" name="user_id" value="{{ u.id }}">
+              <input name="password" type="password" placeholder="New password"
+                     style="width:130px;padding:5px 8px" required minlength="6">
+              <button class="btn small secondary" type="submit">Reset</button>
+            </form>
+          </td></tr>
+        {% endfor %}
+      </table>
+    </div>
+    <div class="card"><h3>Add User</h3>
+      <form method="post">
+        <input type="hidden" name="action" value="add_user">
+        <div class="field"><label>Username *</label><input name="username" required></div>
+        <div class="field"><label>Password *</label>
+          <input name="password" type="password" required minlength="6"></div>
+        <div class="field"><label>Role</label>
+          <select name="role"><option value="cashier">Cashier</option>
+          <option value="admin">Admin</option></select></div>
+        <button class="btn" type="submit">Add User</button>
+      </form>
+      <p class="muted" style="margin-top:10px">Cashier can use POS, view sales and manage
+      customers/udhaar. Admin has full access including purchases, reports and settings.</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

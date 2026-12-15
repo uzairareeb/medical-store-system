@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Purchases{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>Purchases</h2><p>Supplier purchase bills</p></div>
+<a class="btn" href="{{ url_for('purchase_new') }}">+ New Purchase</a></div>
+<div class="card">
+{% if purchases %}
+<table><tr><th>Invoice</th><th>Date</th><th>Supplier</th><th class="num">Total</th>
+  <th class="num">Paid</th><th class="num">Due</th><th></th></tr>
+  {% for p in purchases %}
+  <tr><td>{{ p.invoice_no }}</td><td>{{ fdate(p.purchase_date) }}</td>
+    <td>{{ p.supplier_name }}</td><td class="num">{{ rs(p.total) }}</td>
+    <td class="num">{{ rs(p.paid) }}</td><td class="num">{{ rs(p.due) }}</td>
+    <td><a href="{{ url_for('purchase_detail', purchase_id=p.id) }}">View</a></td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="empty">No purchases yet.</p>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}POS Sale{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>POS Sale</h2>
+<p>Search by name, generic or scan barcode · earliest-expiry batch sells first (FEFO)</p></div></div>
+
+<div id="pos-error" class="flash error" style="display:none"></div>
+<div id="pos-success" class="flash success" style="display:none"></div>
+
+<div class="pos-grid">
+  <div class="card">
+    <div class="field">
+      <label>Search Medicine / Barcode</label>
+      <input id="search" placeholder="Type name, generic, or scan barcode then Enter…" autofocus>
+    </div>
+    <div class="search-results" id="results"><p class="empty">Loading medicines…</p></div>
+  </div>
+
+  <div class="card">
+    <h3>Cart</h3>
+    <div class="field"><label>Customer (required only for udhaar)</label>
+      <select id="customer"><option value="">Walk-in Customer</option>
+        {% for cu in customers %}<option value="{{ cu.id }}">{{ cu.name }}{% if cu.phone %} · {{ cu.phone }}{% endif %}</option>{% endfor %}
+      </select></div>
+    <div id="cart"><p class="empty">Cart is empty — click a medicine to add.</p></div>
+
+    <div class="row" style="margin-top:14px">
+      <div class="field"><label>Discount Type</label>
+        <select id="discount-type"><option value="amount">Rs Amount</option>
+        <option value="percent">Percent %</option></select></div>
+      <div class="field"><label>Discount</label>
+        <input id="discount" type="number" step="0.01" min="0" value="0"></div>
+      <div class="field"><label>Paid Amount (Rs)</label>
+        <input id="paid" type="number" step="0.01" min="0" placeholder="Full amount"></div>
+    </div>
+
+    <div class="totals">
+      <div><span>Subtotal</span><span id="subtotal">Rs 0.00</span></div>
+      <div><span>Discount</span><span id="discount-amt">Rs 0.00</span></div>
+      <div class="grand"><span>Total</span><span id="grand">Rs 0.00</span></div>
+      <div><span id="balance-label">Balance / Change</span><span id="balance">Rs 0.00</span></div>
+    </div>
+    <button class="btn" id="checkout" style="width:100%;padding:13px;font-size:16px;margin-top:12px">
+      Complete Sale &amp; Print Receipt</button>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const cart=new Map(); // medicine_id -> {med, qty, unit}
+const $=id=>document.getElementById(id);
+const fmt=n=>'Rs '+n.toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
+let searchTimer=null;
+
+async function search(q){
+  const res=await fetch('/api/medicines/search?q='+encodeURIComponent(q));
+  const meds=await res.json();
+  const box=$('results');
+  if(!meds.length){box.innerHTML='<p class="empty">No medicine found.</p>';return;}
+  box.innerHTML='';
+  meds.forEach(m=>{
+    const row=document.createElement('div'); row.className='med-row';
+    row.innerHTML=`<div><span class="name">${m.name} ${m.strength||''}</span>
+      <div class="muted">${m.generic||''} · ${m.company||''} · Rack ${m.rack||'-'}</div></div>
+      <div style="text-align:right"><b>${fmt(m.sale_price)}</b>/unit
+      <div class="muted">${m.stock} units in stock</div></div>`;
+    row.onclick=()=>addToCart(m);
+    box.appendChild(row);
+    if(m.exact_barcode && q){ addToCart(m); $('search').value=''; search(''); }
+  });
+}
+function addToCart(m){
+  if(m.stock<=0){showError(m.name+' is out of stock (or all stock is expired).');return;}
+  const line=cart.get(m.id)||{med:m,qty:0,unit:'unit'};
+  line.qty+=1; cart.set(m.id,line); renderCart();
+}
+function mult(line){return line.unit==='pack'?line.med.pack_size:line.unit==='strip'?line.med.strip_size:1;}
+function renderCart(){
+  const box=$('cart');
+  if(!cart.size){box.innerHTML='<p class="empty">Cart is empty — click a medicine to add.</p>';}
+  else{
+    box.innerHTML='';
+    cart.forEach((line,id)=>{
+      const div=document.createElement('div'); div.className='cart-line';
+      div.innerHTML=`<div><b>${line.med.name}</b> ${line.med.strength||''}
+          <div class="muted">${fmt(line.med.sale_price)}/unit · stock ${line.med.stock}</div></div>
+        <input type="number" min="1" value="${line.qty}" class="q">
+        <select class="u">
+          <option value="unit" ${line.unit==='unit'?'selected':''}>Unit</option>
+          <option value="strip" ${line.unit==='strip'?'selected':''}>Strip (${line.med.strip_size})</option>
+          <option value="pack" ${line.unit==='pack'?'selected':''}>Pack (${line.med.pack_size})</option>
+        </select>
+        <b>${fmt(line.qty*mult(line)*line.med.sale_price)}</b>
+        <button class="btn small danger" type="button">✕</button>`;
+      div.querySelector('.q').oninput=e=>{line.qty=Math.max(1,+e.target.value||1);renderCart();};
+      div.querySelector('.u').onchange=e=>{line.unit=e.target.value;renderCart();};
+      div.querySelector('button').onclick=()=>{cart.delete(id);renderCart();};
+      box.appendChild(div);
+    });
+  }
+  recalc();
+}
+function totals(){
+  let subtotal=0;
+  cart.forEach(line=>{subtotal+=line.qty*mult(line)*line.med.sale_price;});
+  const dv=+$('discount').value||0;
+  const disc=$('discount-type').value==='percent'?subtotal*dv/100:dv;
+  return {subtotal, disc:Math.min(disc,subtotal), total:Math.max(subtotal-disc,0)};
+}
+function recalc(){
+  const t=totals();
+  $('subtotal').textContent=fmt(t.subtotal);
+  $('discount-amt').textContent='- '+fmt(t.disc);
+  $('grand').textContent=fmt(t.total);
+  const paid=$('paid').value===''?t.total:(+$('paid').value||0);
+  const diff=paid-t.total;
+  $('balance-label').textContent=diff>=0?'Change to return':'Udhaar (due)';
+  $('balance').textContent=fmt(Math.abs(diff));
+}
+function showError(msg){const e=$('pos-error');e.textContent=msg;e.style.display='block';
+  $('pos-success').style.display='none';window.scrollTo(0,0);}
+['discount','discount-type','paid'].forEach(id=>$(id).addEventListener('input',recalc));
+$('search').addEventListener('input',e=>{
+  clearTimeout(searchTimer); searchTimer=setTimeout(()=>search(e.target.value.trim()),180);});
+$('search').addEventListener('keydown',e=>{
+  if(e.key==='Enter'){e.preventDefault();search(e.target.value.trim());}});
+$('checkout').onclick=async()=>{
+  if(!cart.size){showError('Cart is empty.');return;}
+  const t=totals();
+  const paid=$('paid').value===''?t.total:(+$('paid').value||0);
+  const body={items:[...cart.values()].map(l=>({medicine_id:l.med.id,qty:l.qty,unit:l.unit})),
+    customer_id:$('customer').value||null,
+    discount_type:$('discount-type').value, discount_value:+$('discount').value||0,
+    paid:paid};
+  const res=await fetch('/pos/checkout',{method:'POST',
+    headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await res.json();
+  if(!data.ok){showError(data.error);return;}
+  $('pos-error').style.display='none';
+  const s=$('pos-success');
+  s.innerHTML=`Sale complete — Invoice <b>${data.invoice_no}</b>, Total ${fmt(data.total)}`+
+    (data.due>0?`, Udhaar due ${fmt(data.due)}`:'')+
+    `. <a href="${data.receipt_url}">Open receipt</a>`;
+  s.style.display='block';
+  cart.clear(); $('discount').value=0; $('paid').value=''; renderCart(); search('');
+  window.open(data.receipt_url,'_blank');
+};
+search(''); renderCart();
+</script>
+{% endblock %}

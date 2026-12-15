@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h2>Dashboard</h2><p>{{ fdate(today_iso) }} · {{ settings.store_name }}</p></div>
+  <a class="btn" href="{{ url_for('pos') }}">+ New Sale (POS)</a>
+</div>
+
+<div class="grid stats" style="margin-bottom:15px">
+  <div class="stat"><div class="label">Today's Sale</div>
+    <div class="value">{{ rs(today_stats.net_sales) }}</div>
+    <div class="sub">{{ today_stats.invoices }} invoice(s)</div></div>
+  <div class="stat"><div class="label">Today's Profit</div>
+    <div class="value">{{ rs(today_stats.profit) }}</div>
+    <div class="sub">after cost of medicines</div></div>
+  <div class="stat"><div class="label">This Month Sale</div>
+    <div class="value">{{ rs(month_stats.net_sales) }}</div>
+    <div class="sub">Profit {{ rs(month_stats.profit) }}</div></div>
+  <div class="stat"><div class="label">Stock Value</div>
+    <div class="value">{{ rs(stock_value) }}</div>
+    <div class="sub">at purchase price</div></div>
+  <div class="stat {{ 'warn' if low_stock else '' }}"><div class="label">Low Stock</div>
+    <div class="value">{{ low_stock|length }}</div>
+    <div class="sub">medicine(s) at/below reorder level</div></div>
+  <div class="stat {{ 'alert' if expired_count else '' }}"><div class="label">Expired Batches</div>
+    <div class="value">{{ expired_count }}</div>
+    <div class="sub">{{ exp30_count }} expiring in 30 days · {{ near_count }} in {{ near_days }} days</div></div>
+  <div class="stat"><div class="label">Customer Udhaar</div>
+    <div class="value">{{ rs(receivables) }}</div>
+    <div class="sub">total receivable</div></div>
+  <div class="stat"><div class="label">Supplier Payable</div>
+    <div class="value">{{ rs(payables) }}</div>
+    <div class="sub">total payable</div></div>
+</div>
+
+<div class="grid two">
+  <div class="card">
+    <h3>Sales — Last 7 Days</h3>
+    <div class="chart">
+      {% for d in chart %}
+      <div class="bar-wrap">
+        <div class="bar-amt">{{ '{:,.0f}'.format(d.amount) }}</div>
+        <div class="bar" style="height:{{ d.pct }}%"></div>
+        <div class="bar-label">{{ d.label }}</div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="card">
+    <h3>Low Stock Alerts</h3>
+    {% if low_stock %}
+    <table><tr><th>Medicine</th><th class="num">Stock</th><th class="num">Reorder</th></tr>
+      {% for m in low_stock[:8] %}
+      <tr><td>{{ m.name }}</td><td class="num"><span class="badge low">{{ m.qty }} units</span></td>
+      <td class="num">{{ m.reorder_level }}</td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="empty">No low-stock medicines. 👍</p>{% endif %}
+    <p style="margin-top:12px"><a href="{{ url_for('stock', filter='near') }}">View expiry alerts →</a></p>
+  </div>
+</div>
+
+<div class="card">
+  <h3>Recent Sales</h3>
+  {% if recent %}
+  <table><tr><th>Invoice</th><th>Date</th><th>Customer</th><th class="num">Total</th>
+    <th class="num">Paid</th><th class="num">Due</th><th></th></tr>
+    {% for s in recent %}
+    <tr><td>{{ s.invoice_no }}</td><td>{{ fdate(s.sale_date) }}</td>
+      <td>{{ s.customer_name or 'Walk-in' }}</td>
+      <td class="num">{{ rs(s.total) }}</td><td class="num">{{ rs(s.paid) }}</td>
+      <td class="num">{{ rs(s.due) }}</td>
+      <td><a href="{{ url_for('receipt', sale_id=s.id) }}">Receipt</a></td></tr>
+    {% endfor %}
+  </table>
+  {% else %}<p class="empty">No sales yet.</p>{% endif %}
+</div>
+{% endblock %}

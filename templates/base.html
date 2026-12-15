@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Dashboard{% endblock %} · {{ settings.store_name or 'Medical Store' }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="mark">+</div>
+      <div><h1>{{ settings.store_name or 'City Medical Store' }}</h1>
+      <small>Medical Store System</small></div>
+    </div>
+    <nav class="nav">
+      <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint=='dashboard' }}">▦ Dashboard</a>
+      <a href="{{ url_for('pos') }}" class="{{ 'active' if request.endpoint=='pos' }}">🛒 POS Sale</a>
+      <a href="{{ url_for('sales') }}" class="{{ 'active' if request.endpoint in ('sales','receipt') }}">🧾 Sales</a>
+      <a href="{{ url_for('returns') }}" class="{{ 'active' if request.endpoint=='returns' }}">↩ Sale Returns</a>
+      <div class="sep">Inventory</div>
+      <a href="{{ url_for('medicines') }}" class="{{ 'active' if request.endpoint and 'medicine' in request.endpoint }}">💊 Medicines</a>
+      <a href="{{ url_for('stock') }}" class="{{ 'active' if request.endpoint=='stock' }}">📦 Stock &amp; Expiry</a>
+      {% if user and user.role=='admin' %}
+      <a href="{{ url_for('purchases') }}" class="{{ 'active' if request.endpoint and 'purchase' in request.endpoint }}">🚚 Purchases</a>
+      <a href="{{ url_for('suppliers') }}" class="{{ 'active' if request.endpoint and 'supplier' in request.endpoint }}">🏭 Suppliers</a>
+      {% endif %}
+      <div class="sep">Accounts</div>
+      <a href="{{ url_for('customers') }}" class="{{ 'active' if request.endpoint and 'customer' in request.endpoint }}">👥 Customers / Udhaar</a>
+      {% if user and user.role=='admin' %}
+      <a href="{{ url_for('expenses') }}" class="{{ 'active' if request.endpoint=='expenses' }}">💸 Expenses</a>
+      <a href="{{ url_for('reports') }}" class="{{ 'active' if request.endpoint=='reports' }}">📊 Reports</a>
+      <a href="{{ url_for('masters') }}" class="{{ 'active' if request.endpoint=='masters' }}">🏷 Companies &amp; Categories</a>
+      <a href="{{ url_for('settings_page') }}" class="{{ 'active' if request.endpoint=='settings_page' }}">⚙ Settings &amp; Users</a>
+      {% endif %}
+    </nav>
+    <div class="side-foot">
+      {{ user.username if user }} · <span class="badge role">{{ user.role if user }}</span><br>
+      <a href="{{ url_for('logout') }}">Log out</a>
+    </div>
+  </aside>
+  <main class="main">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for category, message in messages %}
+        <div class="flash {{ category }}">{{ message }}</div>
+      {% endfor %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% block scripts %}{% endblock %}
+</body>
+</html>

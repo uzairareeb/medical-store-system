@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Purchase {{ purchase.invoice_no }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>Purchase {{ purchase.invoice_no }}</h2>
+<p>{{ purchase.supplier_name }} · {{ fdate(purchase.purchase_date) }}
+{% if purchase.notes %} · {{ purchase.notes }}{% endif %}</p></div>
+<a class="btn secondary" href="{{ url_for('purchases') }}">← Purchases</a></div>
+<div class="card">
+<table><tr><th>Medicine</th><th>Batch</th><th>Expiry</th><th class="num">Qty (units)</th>
+  <th class="num">Purchase /unit</th><th class="num">Sale /unit</th><th class="num">Line Total</th></tr>
+  {% for i in items %}
+  <tr><td><b>{{ i.med_name }}</b> {{ i.strength }}</td><td>{{ i.batch_no }}</td>
+    <td>{{ fdate(i.expiry_date) }}</td><td class="num">{{ i.qty_units }}</td>
+    <td class="num">{{ rs(i.purchase_price) }}</td><td class="num">{{ rs(i.sale_price) }}</td>
+    <td class="num">{{ rs(i.line_total) }}</td></tr>
+  {% endfor %}
+</table>
+<div class="totals" style="max-width:340px;margin-left:auto;margin-top:14px">
+  <div><span>Total</span><span>{{ rs(purchase.total) }}</span></div>
+  <div><span>Paid</span><span>{{ rs(purchase.paid) }}</span></div>
+  <div class="grand"><span>Due</span><span>{{ rs(purchase.total|float - purchase.paid|float) }}</span></div>
+</div>
+</div>
+{% endblock %}

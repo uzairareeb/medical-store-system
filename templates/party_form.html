@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if party else 'Add' }} {{ kind|title }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>{{ 'Edit' if party else 'Add' }} {{ kind|title }}</h2></div>
+<a class="btn secondary" href="{{ url_for(kind + 's') }}">← Back</a></div>
+<div class="card"><form method="post">
+  <div class="row">
+    <div class="field"><label>Name *</label>
+      <input name="name" required value="{{ party.name if party else '' }}"></div>
+    <div class="field"><label>Phone</label>
+      <input name="phone" value="{{ party.phone if party else '' }}"></div>
+    <div class="field"><label>Address</label>
+      <input name="address" value="{{ party.address if party else '' }}"></div>
+    <div class="field"><label>Opening Balance (Rs)</label>
+      <input name="opening_balance" type="number" step="0.01"
+             value="{{ party.opening_balance if party else 0 }}">
+      <span class="muted">{{ 'Amount already payable to this supplier' if kind=='supplier' else 'Udhaar already owed by this customer' }}</span></div>
+  </div>
+  <div class="actions"><button class="btn" type="submit">Save</button>
+  <a class="btn secondary" href="{{ url_for(kind + 's') }}">Cancel</a></div>
+</form></div>
+{% endblock %}

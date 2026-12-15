@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit' if med else 'Add' }} Medicine{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>{{ 'Edit' if med else 'Add' }} Medicine</h2></div>
+<a class="btn secondary" href="{{ url_for('medicines') }}">← Medicines</a></div>
+<div class="card">
+<form method="post">
+  <div class="row">
+    <div class="field"><label>Medicine Name *</label>
+      <input name="name" required value="{{ med.name if med else '' }}" placeholder="e.g. Panadol Extra"></div>
+    <div class="field"><label>Generic Name</label>
+      <input name="generic_name" value="{{ med.generic_name if med else '' }}" placeholder="e.g. Paracetamol + Caffeine"></div>
+    <div class="field"><label>Strength</label>
+      <input name="strength" value="{{ med.strength if med else '' }}" placeholder="e.g. 500mg"></div>
+    <div class="field"><label>Dosage Form</label>
+      <select name="dosage_form">
+        {% for f in forms %}<option {{ 'selected' if med and med.dosage_form==f }}>{{ f }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>Company</label>
+      <select name="company_id"><option value="">— Select —</option>
+        {% for co in companies %}<option value="{{ co.id }}" {{ 'selected' if med and med.company_id==co.id }}>{{ co.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Category</label>
+      <select name="category_id"><option value="">— Select —</option>
+        {% for ca in categories %}<option value="{{ ca.id }}" {{ 'selected' if med and med.category_id==ca.id }}>{{ ca.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Barcode</label>
+      <input name="barcode" value="{{ med.barcode if med else '' }}"></div>
+    <div class="field"><label>Rack Location</label>
+      <input name="rack" value="{{ med.rack if med else '' }}" placeholder="e.g. A-1"></div>
+    <div class="field"><label>Pack Size (total units in pack)</label>
+      <input name="pack_size" type="number" min="1" value="{{ med.pack_size if med else 1 }}"></div>
+    <div class="field"><label>Strip Size (units in one strip)</label>
+      <input name="strip_size" type="number" min="1" value="{{ med.strip_size if med else 1 }}"></div>
+    <div class="field"><label>Reorder Level (units)</label>
+      <input name="reorder_level" type="number" min="0" value="{{ med.reorder_level if med else 20 }}"></div>
+  </div>
+  <p class="muted">Example: a box of 100 tablets in strips of 10 → Pack Size 100, Strip Size 10.
+  Syrup/bottle → Pack 1, Strip 1.</p>
+  <div class="actions"><button class="btn" type="submit">Save Medicine</button>
+  <a class="btn secondary" href="{{ url_for('medicines') }}">Cancel</a></div>
+</form>
+</div>
+{% endblock %}

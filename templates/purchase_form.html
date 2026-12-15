@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}New Purchase{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>New Purchase</h2>
+<p>Prices are per smallest unit (per tablet / per bottle). Stock increases automatically.</p></div>
+<a class="btn secondary" href="{{ url_for('purchases') }}">← Purchases</a></div>
+<div class="card">
+<form method="post" id="purchase-form">
+  <div class="row">
+    <div class="field"><label>Supplier *</label>
+      <select name="supplier_id" required><option value="">— Select supplier —</option>
+        {% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Purchase Date *</label>
+      <input name="purchase_date" type="date" required value="{{ today_iso }}"></div>
+    <div class="field"><label>Paid Amount (Rs)</label>
+      <input name="paid" id="paid" type="number" step="0.01" min="0" value="0"></div>
+    <div class="field"><label>Notes</label><input name="notes"></div>
+  </div>
+
+  <h3 style="margin-top:18px">Items</h3>
+  <div id="items"></div>
+  <button class="btn secondary" type="button" id="add-row">+ Add Item</button>
+
+  <div class="totals" style="max-width:340px;margin-left:auto;margin-top:16px">
+    <div class="grand"><span>Purchase Total</span><span id="grand">Rs 0.00</span></div>
+    <div><span>Balance due to supplier</span><span id="due">Rs 0.00</span></div>
+  </div>
+  <div class="actions" style="margin-top:14px">
+    <button class="btn" type="submit">Save Purchase &amp; Update Stock</button>
+  </div>
+</form>
+</div>
+
+<template id="row-template">
+  <div class="row item-row" style="border:1px solid var(--line);border-radius:10px;padding:13px;margin-bottom:11px">
+    <div class="field"><label>Medicine *</label>
+      <select name="medicine_id" required><option value="">— Select —</option>
+        {% for m in medicines %}<option value="{{ m.id }}" data-pack="{{ m.pack_size }}" data-strip="{{ m.strip_size }}">{{ m.name }} {{ m.strength }}</option>{% endfor %}</select></div>
+    <div class="field"><label>Batch No *</label><input name="batch_no" required></div>
+    <div class="field"><label>Expiry Date *</label><input name="expiry_date" type="date" required></div>
+    <div class="field"><label>Qty</label><input name="qty" type="number" min="1" value="1" class="qty"></div>
+    <div class="field"><label>Unit</label>
+      <select name="unit" class="unit"><option value="unit">Unit / Tablet</option>
+      <option value="strip">Strip</option><option value="pack">Pack</option></select></div>
+    <div class="field"><label>Purchase Price /unit (Rs)</label>
+      <input name="purchase_price" type="number" step="0.01" min="0" value="0" class="pp"></div>
+    <div class="field"><label>Sale Price /unit (Rs)</label>
+      <input name="sale_price" type="number" step="0.01" min="0" value="0"></div>
+    <div class="field"><label>Line Total</label>
+      <div class="line-total" style="font-weight:700;padding-top:9px">Rs 0.00</div>
+      <button class="btn small danger remove-row" type="button" style="margin-top:6px">Remove</button></div>
+  </div>
+</template>
+{% endblock %}
+{% block scripts %}
+<script>
+const items=document.getElementById('items'), tpl=document.getElementById('row-template');
+function fmt(n){return 'Rs '+n.toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function recalc(){
+  let total=0;
+  document.querySelectorAll('.item-row').forEach(r=>{
+    const sel=r.querySelector('select[name=medicine_id]'), opt=sel.options[sel.selectedIndex];
+    const mult=r.querySelector('.unit').value==='pack'?+(opt?.dataset.pack||1)
+              :r.querySelector('.unit').value==='strip'?+(opt?.dataset.strip||1):1;
+    const line=(+r.querySelector('.qty').value||0)*mult*(+r.querySelector('.pp').value||0);
+    r.querySelector('.line-total').textContent=fmt(line); total+=line;
+  });
+  document.getElementById('grand').textContent=fmt(total);
+  document.getElementById('due').textContent=fmt(Math.max(total-(+document.getElementById('paid').value||0),0));
+}
+function addRow(){
+  const node=tpl.content.cloneNode(true); items.appendChild(node);
+  const row=items.lastElementChild;
+  row.querySelector('.remove-row').onclick=()=>{row.remove();recalc();};
+  row.querySelectorAll('input,select').forEach(el=>el.addEventListener('input',recalc));
+  recalc();
+}
+document.getElementById('add-row').onclick=addRow;
+document.getElementById('paid').addEventListener('input',recalc);
+addRow();
+</script>
+{% endblock %}

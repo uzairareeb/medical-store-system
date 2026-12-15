@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Sales{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>Sales</h2><p>Total shown: {{ rs(total) }}</p></div>
+<a class="btn" href="{{ url_for('pos') }}">+ New Sale</a></div>
+<form class="toolbar" method="get">
+  <input name="q" value="{{ q }}" placeholder="Invoice no or customer…">
+  <input name="from" type="date" value="{{ date_from }}">
+  <input name="to" type="date" value="{{ date_to }}">
+  <button class="btn secondary" type="submit">Filter</button>
+  <a class="btn secondary" href="{{ url_for('sales') }}">Clear</a>
+</form>
+<div class="card">
+{% if sales %}
+<table><tr><th>Invoice</th><th>Date</th><th>Customer</th><th class="num">Subtotal</th>
+  <th class="num">Discount</th><th class="num">Total</th><th class="num">Paid</th>
+  <th class="num">Due</th><th>By</th><th></th></tr>
+  {% for s in sales %}
+  <tr><td>{{ s.invoice_no }}</td><td>{{ fdate(s.sale_date) }}</td>
+    <td>{{ s.customer_name or 'Walk-in' }}</td>
+    <td class="num">{{ rs(s.subtotal) }}</td><td class="num">{{ rs(s.discount_amount) }}</td>
+    <td class="num"><b>{{ rs(s.total) }}</b></td><td class="num">{{ rs(s.paid) }}</td>
+    <td class="num">{{ rs(s.due) }}</td><td>{{ s.created_by }}</td>
+    <td style="white-space:nowrap"><a href="{{ url_for('receipt', sale_id=s.id) }}">Receipt</a> ·
+    <a href="{{ url_for('returns', invoice=s.invoice_no) }}">Return</a></td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="empty">No sales match.</p>{% endif %}
+</div>
+{% endblock %}

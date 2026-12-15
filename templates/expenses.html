@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}Expenses{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>Expenses</h2><p>Total shown: {{ rs(total) }}</p></div></div>
+<div class="grid two">
+  <div class="card">
+    <h3>Add Expense</h3>
+    <form method="post">
+      <div class="field"><label>Date *</label>
+        <input name="expense_date" type="date" required value="{{ today_iso }}"></div>
+      <div class="field"><label>Category *</label>
+        <select name="category">{% for cat in categories %}<option>{{ cat }}</option>{% endfor %}</select></div>
+      <div class="field"><label>Amount (Rs) *</label>
+        <input name="amount" type="number" step="0.01" min="0.01" required></div>
+      <div class="field"><label>Description</label><input name="description"></div>
+      <button class="btn" type="submit">Add Expense</button>
+    </form>
+  </div>
+  <div class="card">
+    <h3>Expense List</h3>
+    <form class="toolbar" method="get">
+      <input name="from" type="date" value="{{ date_from }}">
+      <input name="to" type="date" value="{{ date_to }}">
+      <select name="category"><option value="">All Categories</option>
+        {% for cat in categories %}<option {{ 'selected' if category==cat }}>{{ cat }}</option>{% endfor %}</select>
+      <button class="btn secondary" type="submit">Filter</button>
+    </form>
+    {% if expenses %}
+    <table><tr><th>Date</th><th>Category</th><th>Description</th>
+      <th class="num">Amount</th><th></th></tr>
+      {% for e in expenses %}
+      <tr><td>{{ fdate(e.expense_date) }}</td><td>{{ e.category }}</td>
+        <td>{{ e.description or '—' }}</td><td class="num">{{ rs(e.amount) }}</td>
+        <td><form method="post" action="{{ url_for('expense_delete', expense_id=e.id) }}"
+              onsubmit="return confirm('Delete this expense?')">
+          <button class="btn small danger" type="submit">Delete</button></form></td></tr>
+      {% endfor %}
+    </table>
+    {% else %}<p class="empty">No expenses match.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

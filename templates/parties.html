@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Suppliers' if kind=='supplier' else 'Customers / Udhaar' }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h2>{{ 'Suppliers' if kind=='supplier' else 'Customers / Udhaar' }}</h2>
+  <p>{{ 'Amount we have to pay' if kind=='supplier' else 'Udhaar amount to receive' }}</p></div>
+  <a class="btn" href="{{ url_for(kind + '_new') }}">+ Add {{ kind|title }}</a>
+</div>
+<form class="toolbar" method="get">
+  <input name="q" value="{{ q }}" placeholder="Search name or phone…">
+  <button class="btn secondary" type="submit">Search</button>
+</form>
+<div class="card">
+{% if parties %}
+<table><tr><th>Name</th><th>Phone</th><th>Address</th>
+  <th class="num">{{ 'Payable Balance' if kind=='supplier' else 'Udhaar Balance' }}</th><th></th></tr>
+  {% for p in parties %}
+  <tr><td><b>{{ p.name }}</b></td><td>{{ p.phone or '—' }}</td><td>{{ p.address or '—' }}</td>
+    <td class="num"><b>{{ rs(p.balance) }}</b></td>
+    <td style="white-space:nowrap"><a href="{{ url_for(kind + '_detail', party_id=p.id) }}">Ledger</a> ·
+    <a href="{{ url_for(kind + '_edit', party_id=p.id) }}">Edit</a></td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="empty">No {{ kind }}s yet.</p>{% endif %}
+</div>
+{% endblock %}
