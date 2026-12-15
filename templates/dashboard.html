@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
 <section class="welcome-banner">
@@ -8,61 +9,57 @@
     {% if settings.address or settings.phone %}
     <p class="welcome-sub">
       {% if settings.address %}<span class="welcome-contact">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        {{ icon('map-pin', 16) }}
         {{ settings.address }}</span>{% endif %}
       {% if settings.phone %}<span class="welcome-contact">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        {{ icon('phone', 16) }}
         {{ settings.phone }}</span>{% endif %}
     </p>
     {% endif %}
     <div class="welcome-actions">
-      <a class="btn welcome-btn-primary" href="{{ url_for('pos') }}">+ New Sale (POS)</a>
+      <a class="btn welcome-btn-primary" href="{{ url_for('pos') }}">{{ icon('shopping-cart', 16) }} New Sale (POS)</a>
       {% if user and user.role == 'admin' %}
-      <a class="btn welcome-btn-ghost" href="{{ url_for('medicine_new') }}">Add Medicine</a>
-      <a class="btn welcome-btn-ghost" href="{{ url_for('reports') }}">Reports</a>
+      <a class="btn welcome-btn-ghost" href="{{ url_for('medicine_new') }}">{{ icon('plus', 16) }} Add Medicine</a>
+      <a class="btn welcome-btn-ghost" href="{{ url_for('reports') }}">{{ icon('chart-column', 16) }} Reports</a>
       {% else %}
-      <a class="btn welcome-btn-ghost" href="{{ url_for('sales') }}">Sales</a>
-      <a class="btn welcome-btn-ghost" href="{{ url_for('customers') }}">Customers</a>
+      <a class="btn welcome-btn-ghost" href="{{ url_for('sales') }}">{{ icon('receipt', 16) }} Sales</a>
+      <a class="btn welcome-btn-ghost" href="{{ url_for('customers') }}">{{ icon('users', 16) }} Customers</a>
       {% endif %}
     </div>
   </div>
-  <div class="welcome-mark" aria-hidden="true">
-    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-      <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3z" fill="currentColor"/>
-    </svg>
-  </div>
+  <div class="welcome-mark" aria-hidden="true">{{ icon('cross', 84) }}</div>
 </section>
 
 <div class="grid stats dash-stats" style="margin-bottom:15px">
-  <div class="stat stat-sale"><div class="label">Today's Sale</div>
+  <div class="stat stat-sale"><div class="label"><span class="stat-icon">{{ icon('receipt-text', 15) }}</span>Today's Sale</div>
     <div class="value">{{ rs(today_stats.net_sales) }}</div>
     <div class="sub">{{ today_stats.invoices }} invoice(s)</div></div>
-  <div class="stat stat-profit"><div class="label">Today's Profit</div>
+  <div class="stat stat-profit"><div class="label"><span class="stat-icon">{{ icon('trending-up', 15) }}</span>Today's Profit</div>
     <div class="value">{{ rs(today_stats.profit) }}</div>
     <div class="sub">after cost of medicines</div></div>
-  <div class="stat stat-month"><div class="label">This Month Sale</div>
+  <div class="stat stat-month"><div class="label"><span class="stat-icon">{{ icon('calendar-days', 15) }}</span>This Month Sale</div>
     <div class="value">{{ rs(month_stats.net_sales) }}</div>
     <div class="sub">Profit {{ rs(month_stats.profit) }}</div></div>
-  <div class="stat stat-stock"><div class="label">Stock Value</div>
+  <div class="stat stat-stock"><div class="label"><span class="stat-icon">{{ icon('package', 15) }}</span>Stock Value</div>
     <div class="value">{{ rs(stock_value) }}</div>
     <div class="sub">at purchase price</div></div>
-  <div class="stat stat-low {{ 'warn' if low_stock else '' }}"><div class="label">Low Stock</div>
+  <div class="stat stat-low {{ 'warn' if low_stock else '' }}"><div class="label"><span class="stat-icon">{{ icon('triangle-alert', 15) }}</span>Low Stock</div>
     <div class="value">{{ low_stock|length }}</div>
     <div class="sub">medicine(s) at/below reorder level</div></div>
-  <div class="stat stat-expired {{ 'alert' if expired_count else '' }}"><div class="label">Expired Batches</div>
+  <div class="stat stat-expired {{ 'alert' if expired_count else '' }}"><div class="label"><span class="stat-icon">{{ icon('calendar-clock', 15) }}</span>Expired Batches</div>
     <div class="value">{{ expired_count }}</div>
     <div class="sub">{{ exp30_count }} expiring in 30 days · {{ near_count }} in {{ near_days }} days</div></div>
-  <div class="stat stat-udhaar"><div class="label">Customer Udhaar</div>
+  <div class="stat stat-udhaar"><div class="label"><span class="stat-icon">{{ icon('hand-coins', 15) }}</span>Customer Udhaar</div>
     <div class="value">{{ rs(receivables) }}</div>
     <div class="sub">total receivable</div></div>
-  <div class="stat stat-payable"><div class="label">Supplier Payable</div>
+  <div class="stat stat-payable"><div class="label"><span class="stat-icon">{{ icon('wallet', 15) }}</span>Supplier Payable</div>
     <div class="value">{{ rs(payables) }}</div>
     <div class="sub">total payable</div></div>
 </div>
 
 <div class="grid two dash-panels">
   <div class="card dash-panel dash-panel-chart">
-    <h3>Sales — Last 7 Days</h3>
+    <h3>{{ icon('chart-column', 17) }} Sales — Last 7 Days</h3>
     <div class="chart">
       {% for d in chart %}
       <div class="bar-wrap">
@@ -74,7 +71,7 @@
     </div>
   </div>
   <div class="card dash-panel dash-panel-alerts">
-    <h3>Low Stock Alerts</h3>
+    <h3>{{ icon('triangle-alert', 17) }} Low Stock Alerts</h3>
     {% if low_stock %}
     <table><tr><th>Medicine</th><th class="num">Stock</th><th class="num">Reorder</th></tr>
       {% for m in low_stock[:8] %}
@@ -82,13 +79,13 @@
       <td class="num">{{ m.reorder_level }}</td></tr>
       {% endfor %}
     </table>
-    {% else %}<p class="empty">No low-stock medicines. 👍</p>{% endif %}
-    <p style="margin-top:12px"><a href="{{ url_for('stock', filter='near') }}">View expiry alerts →</a></p>
+    {% else %}<p class="empty">{{ icon('circle-check', 16) }} No low-stock medicines.</p>{% endif %}
+    <p style="margin-top:12px"><a href="{{ url_for('stock', filter='near') }}"class="icon-link">View expiry alerts {{ icon('arrow-right', 15) }}</a></p>
   </div>
 </div>
 
 <div class="card dash-panel dash-panel-recent">
-  <h3>Recent Sales</h3>
+  <h3>{{ icon('receipt', 17) }} Recent Sales</h3>
   {% if recent %}
   <table><tr><th>Invoice</th><th>Date</th><th>Customer</th><th class="num">Total</th>
     <th class="num">Paid</th><th class="num">Due</th><th></th></tr>
@@ -97,7 +94,7 @@
       <td>{{ s.customer_name or 'Walk-in' }}</td>
       <td class="num">{{ rs(s.total) }}</td><td class="num">{{ rs(s.paid) }}</td>
       <td class="num">{{ rs(s.due) }}</td>
-      <td><a href="{{ url_for('receipt', sale_id=s.id) }}">Receipt</a></td></tr>
+      <td><a href="{{ url_for('receipt', sale_id=s.id) }}"class="icon-link">{{ icon('receipt', 15) }} Receipt</a></td></tr>
     {% endfor %}
   </table>
   {% else %}<p class="empty">No sales yet.</p>{% endif %}

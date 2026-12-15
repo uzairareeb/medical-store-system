@@ -1,9 +1,10 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Error {{ code }}{% endblock %}
 {% block content %}
 <div class="card" style="text-align:center;padding:44px">
   <h2 style="font-size:42px;margin:0;color:var(--navy)">{{ code }}</h2>
   <p class="muted">{{ message }}</p>
-  <a class="btn" href="{{ url_for('dashboard') }}">Back to Dashboard</a>
+  <a class="btn" href="{{ url_for('dashboard') }}">{{ icon('layout-dashboard', 16) }} Back to Dashboard</a>
 </div>
 {% endblock %}

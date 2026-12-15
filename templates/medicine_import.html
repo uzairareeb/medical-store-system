@@ -1,13 +1,14 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Import Medicines{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>Import Medicines</h2>
+<div class="page-head"><div><h2>{{ icon('upload', 22) }} Import Medicines</h2>
 <p>Upload an Excel (.xlsx) or CSV file in the template format</p></div>
-<a class="btn secondary" href="{{ url_for('medicines') }}">← Medicines</a></div>
+<a class="btn secondary" href="{{ url_for('medicines') }}">{{ icon('arrow-left', 15) }} Medicines</a></div>
 
 {% if errors %}
 <div class="card">
-  <h3>Import failed — nothing was imported</h3>
+  <h3>{{ icon('triangle-alert', 17) }} Import failed — nothing was imported</h3>
   <p class="muted">Fix these rows in your file and upload again. The whole
   file is checked first, so no partial data was saved.</p>
   <table><tr><th>Row</th><th>Problem</th></tr>
@@ -20,19 +21,19 @@
 {% endif %}
 
 <div class="card">
-  <h3>Upload File</h3>
+  <h3>{{ icon('upload', 17) }} Upload File</h3>
   <form method="post" enctype="multipart/form-data">
     <div class="field"><label>Excel / CSV File (.xlsx or .csv, max 5 MB)</label>
       <input type="file" name="file" accept=".xlsx,.csv" required></div>
     <div class="actions">
-      <button class="btn" type="submit">⬆ Import Medicines</button>
-      <a class="btn secondary" href="{{ url_for('medicine_import_template') }}">⬇ Download template (CSV)</a>
+      <button class="btn" type="submit">{{ icon('upload', 16) }} Import Medicines</button>
+      <a class="btn secondary" href="{{ url_for('medicine_import_template') }}">{{ icon('download', 16) }} Download template (CSV)</a>
     </div>
   </form>
 </div>
 
 <div class="card">
-  <h3>How it works</h3>
+  <h3>{{ icon('clipboard-list', 17) }} How it works</h3>
   <ul class="muted" style="line-height:1.7;margin:0;padding-left:18px">
     <li>Use the template columns. Only <b>Medicine Name</b> is required —
       fill the rest as available. In Excel, data goes in the

@@ -16,6 +16,7 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from medical.core import (SaleError, available_qty, create_purchase,
                           create_return, create_sale, customer_balance,
+                          delete_purchase, update_purchase,
                           days_until, expiry_status, fmt_date, fmt_rs, money,
                           now_iso, parse_date, sales_profit, supplier_balance,
                           today, today_iso)
@@ -653,6 +654,52 @@ def create_app(seed=True):
             c.close()
 
     # ---------- purchases ----------
+    def parse_purchase_form(c):
+        """Returns (items_for_core, form_rows) from the submitted form.
+        form_rows preserve the user's input for re-rendering on error."""
+        med_ids = request.form.getlist("medicine_id")
+        items, rows = [], []
+        for i, mid in enumerate(med_ids):
+            def val(name, default=""):
+                vals = request.form.getlist(name)
+                return vals[i] if i < len(vals) else default
+            row = {"medicine_id": mid, "batch_no": val("batch_no"),
+                   "expiry_date": val("expiry_date"), "qty": val("qty", "1"),
+                   "unit": val("unit", "unit"),
+                   "purchase_price": val("purchase_price", "0"),
+                   "sale_price": val("sale_price", "0")}
+            rows.append(row)
+            if not mid:
+                continue
+            med = c.fetchone("SELECT * FROM medicines WHERE id=?", (int(mid),))
+            if not med:
+                raise ValueError("Selected medicine not found.")
+            try:
+                qty = int(row["qty"] or 0)
+            except ValueError:
+                raise ValueError("Quantity must be a whole number.")
+            mult = {"pack": med["pack_size"],
+                    "strip": med["strip_size"]}.get(row["unit"], 1)
+            items.append({
+                "medicine_id": int(mid), "batch_no": row["batch_no"],
+                "expiry_date": row["expiry_date"],
+                "qty_units": qty * int(mult or 1),
+                "purchase_price": row["purchase_price"],
+                "sale_price": row["sale_price"]})
+        return items, rows
+
+    def purchase_form_context(c, purchase=None, rows=None, form=None):
+        return {
+            "suppliers": c.fetchall(
+                "SELECT * FROM suppliers WHERE active=1 OR id=? ORDER BY name",
+                (purchase["supplier_id"] if purchase else -1,)),
+            "medicines": c.fetchall(
+                "SELECT * FROM medicines WHERE active=1 ORDER BY name"),
+            "purchase": purchase,
+            "rows": rows or [],
+            "form": form or {},
+        }
+
     @app.route("/purchases")
     @admin_required
     def purchases():
@@ -673,27 +720,13 @@ def create_app(seed=True):
         c = conn()
         try:
             if request.method == "POST":
+                rows, form = [], {}
                 try:
-                    med_ids = request.form.getlist("medicine_id")
-                    items = []
-                    for i, mid in enumerate(med_ids):
-                        if not mid:
-                            continue
-                        med = c.fetchone("SELECT * FROM medicines WHERE id=?",
-                                         (int(mid),))
-                        if not med:
-                            raise ValueError("Selected medicine not found.")
-                        qty = int(request.form.getlist("qty")[i] or 0)
-                        unit = request.form.getlist("unit")[i]
-                        mult = {"pack": med["pack_size"],
-                                "strip": med["strip_size"]}.get(unit, 1)
-                        items.append({
-                            "medicine_id": int(mid),
-                            "batch_no": request.form.getlist("batch_no")[i],
-                            "expiry_date": request.form.getlist("expiry_date")[i],
-                            "qty_units": qty * int(mult or 1),
-                            "purchase_price": request.form.getlist("purchase_price")[i],
-                            "sale_price": request.form.getlist("sale_price")[i]})
+                    items, rows = parse_purchase_form(c)
+                    form = {"supplier_id": request.form.get("supplier_id"),
+                            "purchase_date": request.form.get("purchase_date"),
+                            "paid": request.form.get("paid"),
+                            "notes": request.form.get("notes")}
                     purchase_id = create_purchase(
                         c, form_int("supplier_id"),
                         parse_date(request.form.get("purchase_date"), "Purchase date"),
@@ -707,12 +740,11 @@ def create_app(seed=True):
                 except (ValueError, IndexError) as e:
                     c.rollback()
                     flash(str(e) or "Please check the purchase form.", "error")
-            return render_template(
-                "purchase_form.html",
-                suppliers=c.fetchall(
-                    "SELECT * FROM suppliers WHERE active=1 ORDER BY name"),
-                medicines=c.fetchall(
-                    "SELECT * FROM medicines WHERE active=1 ORDER BY name"))
+                    return render_template(
+                        "purchase_form.html",
+                        **purchase_form_context(c, rows=rows, form=form))
+            return render_template("purchase_form.html",
+                                   **purchase_form_context(c))
         finally:
             c.close()
 
@@ -733,6 +765,77 @@ def create_app(seed=True):
                 (purchase_id,))
             return render_template("purchase_detail.html", purchase=purchase,
                                    items=items)
+        finally:
+            c.close()
+
+    @app.route("/purchases/<int:purchase_id>/edit", methods=["GET", "POST"])
+    @admin_required
+    def purchase_edit(purchase_id):
+        c = conn()
+        try:
+            purchase = c.fetchone("SELECT * FROM purchases WHERE id=?",
+                                  (purchase_id,))
+            if not purchase:
+                abort(404)
+            if request.method == "POST":
+                rows, form = [], {}
+                try:
+                    items, rows = parse_purchase_form(c)
+                    form = {"supplier_id": request.form.get("supplier_id"),
+                            "purchase_date": request.form.get("purchase_date"),
+                            "paid": request.form.get("paid"),
+                            "notes": request.form.get("notes")}
+                    update_purchase(
+                        c, purchase_id, form_int("supplier_id"),
+                        parse_date(request.form.get("purchase_date"), "Purchase date"),
+                        items, paid=form_money("paid"),
+                        notes=(request.form.get("notes") or "").strip())
+                    c.commit()
+                    flash("Purchase updated — stock and supplier balance "
+                          "adjusted.", "success")
+                    return redirect(url_for("purchase_detail",
+                                            purchase_id=purchase_id))
+                except (ValueError, IndexError) as e:
+                    c.rollback()
+                    flash(str(e) or "Please check the purchase form.", "error")
+                    return render_template(
+                        "purchase_form.html",
+                        **purchase_form_context(c, purchase=purchase,
+                                                rows=rows, form=form))
+            items = c.fetchall(
+                "SELECT * FROM purchase_items WHERE purchase_id=? ORDER BY id",
+                (purchase_id,))
+            rows = [{"medicine_id": i["medicine_id"], "batch_no": i["batch_no"],
+                     "expiry_date": str(i["expiry_date"])[:10],
+                     "qty": i["qty_units"], "unit": "unit",
+                     "purchase_price": money(i["purchase_price"]),
+                     "sale_price": money(i["sale_price"])} for i in items]
+            return render_template(
+                "purchase_form.html",
+                **purchase_form_context(c, purchase=purchase, rows=rows))
+        finally:
+            c.close()
+
+    @app.route("/purchases/<int:purchase_id>/delete", methods=["POST"])
+    @admin_required
+    def purchase_delete(purchase_id):
+        c = conn()
+        try:
+            purchase = c.fetchone("SELECT invoice_no FROM purchases WHERE id=?",
+                                  (purchase_id,))
+            if not purchase:
+                abort(404)
+            try:
+                delete_purchase(c, purchase_id)
+                c.commit()
+                flash(f"Purchase {purchase['invoice_no']} deleted — stock and "
+                      "supplier balance reversed.", "success")
+                return redirect(url_for("purchases"))
+            except ValueError as e:
+                c.rollback()
+                flash(str(e), "error")
+                return redirect(url_for("purchase_detail",
+                                        purchase_id=purchase_id))
         finally:
             c.close()
 

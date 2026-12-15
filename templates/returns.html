@@ -1,13 +1,14 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Sale Returns{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>Sale Returns</h2>
+<div class="page-head"><div><h2>{{ icon('undo-2', 22) }} Sale Returns</h2>
 <p>Returned items go back to their original batch. Udhaar adjusts first, rest is cash refund.</p></div></div>
 
 <div class="card">
   <form class="toolbar" method="get" style="margin:0">
     <input name="invoice" value="{{ invoice }}" placeholder="Invoice no, e.g. INV-20261215-0001" style="min-width:280px">
-    <button class="btn" type="submit">Find Invoice</button>
+    <button class="btn" type="submit">{{ icon('search', 16) }} Find Invoice</button>
   </form>
 </div>
 
@@ -34,13 +35,13 @@
     </table>
     <div class="field" style="margin-top:14px;max-width:420px"><label>Reason</label>
       <input name="reason" placeholder="e.g. Customer changed medicine"></div>
-    <button class="btn" type="submit">Record Return</button>
+    <button class="btn" type="submit">{{ icon('undo-2', 16) }} Record Return</button>
   </form>
 </div>
 {% endif %}
 
 <div class="card">
-  <h3>Recent Returns</h3>
+  <h3>{{ icon('clipboard-list', 17) }} Recent Returns</h3>
   {% if recent_returns %}
   <table><tr><th>Date</th><th>Invoice</th><th class="num">Amount</th>
     <th class="num">Cash Refund</th><th class="num">Udhaar Adjusted</th><th>Reason</th><th>By</th></tr>

@@ -1,14 +1,15 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Sales{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>Sales</h2><p>Total shown: {{ rs(total) }}</p></div>
-<a class="btn" href="{{ url_for('pos') }}">+ New Sale</a></div>
+<div class="page-head"><div><h2>{{ icon('receipt', 22) }} Sales</h2><p>Total shown: {{ rs(total) }}</p></div>
+<a class="btn" href="{{ url_for('pos') }}">{{ icon('shopping-cart', 16) }} New Sale</a></div>
 <form class="toolbar" method="get">
   <input name="q" value="{{ q }}" placeholder="Invoice no or customer…">
   <input name="from" type="date" value="{{ date_from }}">
   <input name="to" type="date" value="{{ date_to }}">
-  <button class="btn secondary" type="submit">Filter</button>
-  <a class="btn secondary" href="{{ url_for('sales') }}">Clear</a>
+  <button class="btn secondary" type="submit">{{ icon('funnel', 16) }} Filter</button>
+  <a class="btn secondary" href="{{ url_for('sales') }}">{{ icon('x', 16) }} Clear</a>
 </form>
 <div class="card">
 {% if sales %}
@@ -21,8 +22,8 @@
     <td class="num">{{ rs(s.subtotal) }}</td><td class="num">{{ rs(s.discount_amount) }}</td>
     <td class="num"><b>{{ rs(s.total) }}</b></td><td class="num">{{ rs(s.paid) }}</td>
     <td class="num">{{ rs(s.due) }}</td><td>{{ s.created_by }}</td>
-    <td style="white-space:nowrap"><a href="{{ url_for('receipt', sale_id=s.id) }}">Receipt</a> ·
-    <a href="{{ url_for('returns', invoice=s.invoice_no) }}">Return</a></td></tr>
+    <td style="white-space:nowrap"><a href="{{ url_for('receipt', sale_id=s.id) }}"class="icon-link">{{ icon('receipt', 15) }} Receipt</a> ·
+    <a href="{{ url_for('returns', invoice=s.invoice_no) }}"class="icon-link">{{ icon('undo-2', 15) }} Return</a></td></tr>
   {% endfor %}
 </table>
 {% else %}<p class="empty">No sales match.</p>{% endif %}

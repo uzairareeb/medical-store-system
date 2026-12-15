@@ -177,3 +177,56 @@ input:focus,select:focus,textarea:focus{outline:2px solid var(--teal2);border-co
 .receipt table{font-size:13px}.receipt td,.receipt th{padding:4px 3px;border-bottom:1px dashed #bbb}
 @media print{body{background:#fff}.sidebar,.no-print{display:none!important}.main{padding:0}.receipt{border:0;max-width:80mm}.receipt.a4{max-width:100%}}
 @media(max-width:900px){.layout{flex-direction:column}.sidebar{width:100%;flex:none;height:auto;position:static}.nav{display:flex;flex-wrap:wrap}.nav .sep{display:none}.main{padding:18px 14px}.pos-grid{grid-template-columns:1fr}}
+
+/* ---- Login 3D design: floating raised card + depth (matches dashboard 3D boxes) ---- */
+.login-panel{background:radial-gradient(720px 520px at 85% -10%,rgba(18,161,158,.16),transparent 62%),radial-gradient(560px 480px at -10% 112%,rgba(16,58,99,.12),transparent 62%),linear-gradient(180deg,#f7fbfb,#e9f2f4)}
+.login-form-wrap{position:relative;overflow:hidden;background:linear-gradient(180deg,#fff 0%,#fdfeff 55%,#eef7f7 140%);border:1.5px solid #b7dedb;border-top:6px solid var(--teal);border-radius:22px;padding:40px 38px 34px;max-width:448px;box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -5px 0 rgba(14,124,123,.06),0 4px 0 #aedbd8,0 14px 28px rgba(11,42,74,.10),0 38px 64px -24px rgba(11,42,74,.42)}
+.login-form-wrap::before{content:"";position:absolute;top:-46px;right:-30px;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,rgba(18,161,158,.20) 0%,transparent 68%);pointer-events:none}
+.login-form-wrap>*{position:relative;z-index:1}
+.login-form-wrap h2{text-shadow:0 2px 0 rgba(14,124,123,.10)}
+.login-form-wrap input{border:1.5px solid #c3d9e2;background:linear-gradient(180deg,#fbfdfd,#fff);box-shadow:inset 0 2px 5px rgba(11,42,74,.09),inset 0 -1px 0 rgba(255,255,255,.9),0 1px 0 rgba(255,255,255,.9);transition:border-color .15s,box-shadow .18s,transform .18s}
+.login-form-wrap input:focus{border-color:var(--teal2);box-shadow:inset 0 2px 5px rgba(11,42,74,.06),0 0 0 4px rgba(18,161,158,.18),0 10px 22px -12px rgba(14,124,123,.45);transform:translateY(-1px)}
+.password-toggle{box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 2px 0 #c8e2e4,0 5px 10px -4px rgba(11,42,74,.25)}
+.password-toggle:active{transform:translateY(calc(-50% + 2px));box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 0 0 #c8e2e4}
+.login-submit{background:linear-gradient(180deg,#17b3ae 0%,var(--teal2) 45%,var(--teal) 100%);border:1px solid #0a6a69;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -3px 0 rgba(4,60,59,.35),0 6px 0 #0a5f5e,0 22px 36px -14px rgba(14,124,123,.65);transition:transform .13s,box-shadow .13s,opacity .15s}
+.login-submit:hover{background:linear-gradient(180deg,#1ac0ba 0%,#14aba7 45%,#0f8a88 100%);transform:translateY(-2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -3px 0 rgba(4,60,59,.35),0 8px 0 #0a5f5e,0 28px 42px -14px rgba(14,124,123,.7)}
+.login-submit:active{transform:translateY(4px);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -2px 0 rgba(4,60,59,.35),0 2px 0 #0a5f5e,0 12px 22px -12px rgba(14,124,123,.6)}
+.login-submit.loading,.login-submit:disabled{transform:translateY(3px);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 3px 0 #0a5f5e}
+.demo-note{box-shadow:inset 0 2px 6px rgba(11,42,74,.07),0 1px 0 rgba(255,255,255,.9)}
+.login-form-wrap .flash{box-shadow:inset 0 1px 0 rgba(255,255,255,.8),0 4px 0 rgba(11,42,74,.08),0 14px 26px -16px rgba(11,42,74,.4)}
+.login-brand{z-index:1;box-shadow:inset -38px 0 58px -34px rgba(0,0,0,.68),inset 0 1px 0 rgba(255,255,255,.14),22px 0 48px -20px rgba(11,42,74,.5)}
+.login-mark{background:linear-gradient(150deg,rgba(255,255,255,.26),rgba(255,255,255,.08) 55%,rgba(18,161,158,.22));border:1.5px solid rgba(255,255,255,.42);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -6px 12px rgba(4,40,50,.28),0 6px 0 rgba(4,34,52,.45),0 24px 40px -14px rgba(0,0,0,.55)}
+.login-brand h1{text-shadow:0 2px 0 rgba(4,30,50,.35),0 6px 22px rgba(2,18,34,.75),0 18px 44px rgba(2,18,34,.55)}
+.login-brand .login-contact-icon{background:linear-gradient(150deg,rgba(255,255,255,.20),rgba(4,30,50,.42));border:1px solid rgba(255,255,255,.34);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 4px 0 rgba(4,34,52,.4),0 14px 26px -10px rgba(0,0,0,.5)}
+.login-brand .login-features li{background:linear-gradient(160deg,rgba(255,255,255,.13),rgba(4,30,50,.34));border:1px solid rgba(255,255,255,.24);border-top:1px solid rgba(255,255,255,.38);border-radius:15px;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -4px 0 rgba(2,20,36,.22),0 5px 0 rgba(4,34,52,.35),0 20px 34px -16px rgba(0,0,0,.55)}
+.login-brand .login-feature-icon{box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -4px 0 rgba(4,60,59,.4),0 4px 0 rgba(4,50,50,.55),0 16px 28px -10px rgba(0,0,0,.55)}
+@media(max-width:860px){
+  .login-panel{padding:0 18px 42px;align-items:flex-start;position:relative;z-index:2}
+  .login-form-wrap{margin-top:-24px;padding:30px 24px 26px;border-radius:19px}
+  .login-brand{box-shadow:inset 0 -34px 44px -30px rgba(0,0,0,.68),0 20px 40px -20px rgba(11,42,74,.5)}
+}
+@media(prefers-reduced-motion:reduce){.login-form-wrap input,.login-submit{transition:none}.login-submit:hover,.login-form-wrap input:focus{transform:none}}
+
+/* ---- Lucide icons (inline SVG sprite, currentColor) ---- */
+.lucide{flex:none;vertical-align:-3px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.btn.small{gap:5px}
+.nav a .lucide{opacity:.92}
+.nav a.active .lucide{opacity:1}
+.brand .mark .lucide{vertical-align:0}
+.side-foot a{display:inline-flex;align-items:center;gap:6px}
+.page-head h2{display:flex;align-items:center;gap:10px}
+.page-head h2 .lucide{color:var(--teal)}
+.card h3{display:flex;align-items:center;gap:8px}
+.card h3 .lucide{color:var(--teal)}
+.icon-link{display:inline-flex;align-items:center;gap:4px}
+label .lucide{vertical-align:-2px;color:var(--teal)}
+.dash-stats .stat .label::before{display:none}
+.stat-icon{display:inline-flex;align-items:center;justify-content:center;width:27px;height:27px;border-radius:9px;color:var(--accent-dark);background:var(--accent-soft);border:1px solid var(--accent-line);box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 3px 0 var(--accent-line),0 8px 14px -8px rgba(11,42,74,.4)}
+.stat-icon .lucide{vertical-align:0}
+.dash-panel h3::before{display:none}
+.dash-panel h3 .lucide{color:var(--accent-dark)}
+.empty .lucide{color:var(--green);vertical-align:-3px}
+.login-mark .lucide,.login-contact-icon .lucide,.login-feature-icon .lucide{vertical-align:0}
+.welcome-mark .lucide{vertical-align:0}
+@media print{.lucide{display:none}}

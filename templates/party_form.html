@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ 'Edit' if party else 'Add' }} {{ kind|title }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>{{ 'Edit' if party else 'Add' }} {{ kind|title }}</h2></div>
-<a class="btn secondary" href="{{ url_for(kind + 's') }}">← Back</a></div>
+<div class="page-head"><div><h2>{{ icon('building-2' if kind=='supplier' else 'users', 22) }} {{ 'Edit' if party else 'Add' }} {{ kind|title }}</h2></div>
+<a class="btn secondary" href="{{ url_for(kind + 's') }}">{{ icon('arrow-left', 15) }} Back</a></div>
 <div class="card"><form method="post">
   <div class="row">
     <div class="field"><label>Name *</label>
@@ -16,7 +17,7 @@
              value="{{ party.opening_balance if party else 0 }}">
       <span class="muted">{{ 'Amount already payable to this supplier' if kind=='supplier' else 'Udhaar already owed by this customer' }}</span></div>
   </div>
-  <div class="actions"><button class="btn" type="submit">Save</button>
-  <a class="btn secondary" href="{{ url_for(kind + 's') }}">Cancel</a></div>
+  <div class="actions"><button class="btn" type="submit">{{ icon('save', 16) }} Save</button>
+  <a class="btn secondary" href="{{ url_for(kind + 's') }}">{{ icon('x', 16) }} Cancel</a></div>
 </form></div>
 {% endblock %}

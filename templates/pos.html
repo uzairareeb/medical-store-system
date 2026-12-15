@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}POS Sale{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>POS Sale</h2>
+<div class="page-head"><div><h2>{{ icon('scan-barcode', 22) }} POS Sale</h2>
 <p>Search by name, generic or scan barcode · earliest-expiry batch sells first (FEFO)</p></div></div>
 
 <div id="pos-error" class="flash error" style="display:none"></div>
@@ -11,7 +12,7 @@
   <div class="card">
     <div class="row">
       <div class="field" style="flex:1">
-        <label>Search Medicine / Barcode</label>
+        <label>{{ icon('search', 15) }} Search Medicine / Barcode</label>
         <input id="search" placeholder="Type name, generic, or scan barcode then Enter…" autofocus>
       </div>
       <div class="field" style="flex:0 0 130px">
@@ -27,7 +28,7 @@
   </div>
 
   <div class="card">
-    <h3>Cart</h3>
+    <h3>{{ icon('shopping-cart', 17) }} Cart</h3>
     <div class="field"><label>Customer (required only for udhaar)</label>
       <select id="customer"><option value="">Walk-in Customer</option>
         {% for cu in customers %}<option value="{{ cu.id }}">{{ cu.name }}{% if cu.phone %} · {{ cu.phone }}{% endif %}</option>{% endfor %}
@@ -51,7 +52,7 @@
       <div><span id="balance-label">Balance / Change</span><span id="balance">Rs 0.00</span></div>
     </div>
     <button class="btn" id="checkout" style="width:100%;padding:13px;font-size:16px;margin-top:12px">
-      Complete Sale &amp; Print Receipt</button>
+      {{ icon('printer', 17) }} Complete Sale &amp; Print Receipt</button>
   </div>
 </div>
 {% endblock %}
@@ -103,7 +104,7 @@ function renderCart(){
           <option value="pack" ${line.unit==='pack'?'selected':''}>Pack (${line.med.pack_size})</option>
         </select>
         <b>${fmt(line.qty*mult(line)*line.med.sale_price)}</b>
-        <button class="btn small danger" type="button">✕</button>`;
+        <button class="btn small danger" type="button" aria-label="Remove item"><svg class="lucide" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><use href="#i-x"></use></svg></button>`;
       div.querySelector('.q').oninput=e=>{line.qty=Math.max(1,+e.target.value||1);renderCart();};
       div.querySelector('.u').onchange=e=>{line.unit=e.target.value;renderCart();};
       div.querySelector('button').onclick=()=>{cart.delete(id);renderCart();};

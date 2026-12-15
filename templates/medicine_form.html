@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ 'Edit' if med else 'Add' }} Medicine{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>{{ 'Edit' if med else 'Add' }} Medicine</h2></div>
-<a class="btn secondary" href="{{ url_for('medicines') }}">← Medicines</a></div>
+<div class="page-head"><div><h2>{{ icon('pill', 22) }} {{ 'Edit' if med else 'Add' }} Medicine</h2></div>
+<a class="btn secondary" href="{{ url_for('medicines') }}">{{ icon('arrow-left', 15) }} Medicines</a></div>
 <div class="card">
 <form method="post">
   <div class="row">
@@ -42,8 +43,8 @@
   </div>
   <p class="muted">Example: a box of 100 tablets in strips of 10 → Pack Size 100, Strip Size 10.
   Syrup/bottle → Pack 1, Strip 1.</p>
-  <div class="actions"><button class="btn" type="submit">Save Medicine</button>
-  <a class="btn secondary" href="{{ url_for('medicines') }}">Cancel</a></div>
+  <div class="actions"><button class="btn" type="submit">{{ icon('save', 16) }} Save Medicine</button>
+  <a class="btn secondary" href="{{ url_for('medicines') }}">{{ icon('x', 16) }} Cancel</a></div>
 </form>
 </div>
 {% endblock %}

@@ -58,6 +58,17 @@ once, change passwords, then clear demo data from Settings).
   remainder is cash refund.
 - Profit = net sales − cost of medicines (batch purchase price) − returns;
   reports also deduct expenses for net profit.
+- **Purchase Edit/Delete (Admin):** Purchases list/detail have Edit and
+  Delete. Editing (supplier, date, paid, items) reverses the old stock and
+  applies the new in one transaction; supplier balance is computed from
+  purchases, so it stays exact (supplier payments are supplier-level and
+  are never touched). If stock from the purchase has already been sold,
+  quantity cannot be reduced below the sold amount and Delete is blocked —
+  with a clear message and nothing changed. Purchase-price changes apply
+  only to a batch belonging solely to that purchase with nothing sold from
+  it; shared/sold batches keep their original purchase price (use a new
+  batch number for corrected stock). Sale price can always be updated.
+  The invoice number never changes.
 
 ## Import medicines (Excel / CSV, Admin only)
 
@@ -98,7 +109,7 @@ going live: backup → clear demo data → import real medicines.
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-18 tests: FEFO order, expired blocked, insufficient stock blocked,
+26 tests: FEFO order, expired blocked, insufficient stock blocked,
 walk-in udhaar rejected vs customer udhaar recorded, strip/pack conversion
 + % discount, purchase stock + supplier balance, return restock + balance
 adjustment, return-over-sold blocked, profit calculation, cashier blocked
@@ -106,7 +117,12 @@ from admin routes, admin dashboard + POS checkout + receipt, login required,
 xlsx import (EXAMPLE skip, Vet type, duplicate-medicine batch merge), CSV
 import (tolerant headers/numbers), invalid row imports nothing, template
 download, cashier blocked from import/clear, clear-data wrong-confirm vs
-RESET (keeps users/settings, seed does not re-run, pages load empty).
+RESET (keeps users/settings, seed does not re-run, pages load empty),
+purchase edit qty up/down + item add/remove, edit price/total/paid,
+supplier-change balances, edit blocked when stock sold, purchase-price
+change blocked on shared/sold batch, delete reverses stock + balance and
+keeps supplier payments, delete blocked when stock sold, purchase
+edit/delete routes + cashier 403.
 
 ## Deploy (GitHub → Vercel → Neon)
 

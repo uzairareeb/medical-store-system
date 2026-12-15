@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Companies &amp; Categories{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>Companies &amp; Categories</h2></div></div>
+<div class="page-head"><div><h2>{{ icon('layers', 22) }} Companies &amp; Categories</h2></div></div>
 <div class="grid two">
   {% for kind, title, items in [('company','Companies',companies),('category','Categories',categories)] %}
   <div class="card">
@@ -10,7 +11,7 @@
       <input type="hidden" name="kind" value="{{ kind }}">
       <input type="hidden" name="action" value="add">
       <input name="name" required placeholder="New {{ kind }} name" style="flex:1">
-      <button class="btn" type="submit">Add</button>
+      <button class="btn" type="submit">{{ icon('plus', 16) }} Add</button>
     </form>
     {% if items %}
     <table>{% for it in items %}
@@ -19,7 +20,7 @@
         <input type="hidden" name="kind" value="{{ kind }}">
         <input type="hidden" name="action" value="delete">
         <input type="hidden" name="item_id" value="{{ it.id }}">
-        <button class="btn small danger" type="submit">Delete</button></form></td></tr>
+        <button class="btn small danger" type="submit">{{ icon('trash-2', 15) }} Delete</button></form></td></tr>
     {% endfor %}</table>
     {% else %}<p class="empty">None yet.</p>{% endif %}
   </div>

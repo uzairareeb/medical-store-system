@@ -226,15 +226,17 @@ def create_sale(conn, items, customer_id=None, discount_type="amount",
     return sale_id
 
 
-def create_purchase(conn, supplier_id, purchase_date, items, paid=0,
-                    notes="", created_by=""):
-    """items: [{medicine_id, batch_no, expiry_date, qty_units,
-                purchase_price, sale_price}] (prices per smallest unit)."""
+def _clean_purchase(conn, supplier_id, items, paid, allow_supplier_id=None):
+    """Validate a purchase (create or edit). Returns (total, paid, cleaned)
+    where cleaned = [(med_id, med_name, batch_no, expiry, qty, pp, sp, line)].
+    allow_supplier_id: an existing purchase's supplier may be kept even if
+    it has since been deactivated."""
     if not items:
         raise SaleError("Add at least one purchase item.")
-    supplier = conn.fetchone("SELECT id FROM suppliers WHERE id=? AND active=1",
+    supplier = conn.fetchone("SELECT id, active FROM suppliers WHERE id=?",
                              (int(supplier_id),))
-    if not supplier:
+    if not supplier or (not supplier["active"]
+                        and int(supplier_id) != (allow_supplier_id or -1)):
         raise SaleError("Supplier not found.")
     total = 0.0
     cleaned = []
@@ -255,12 +257,19 @@ def create_purchase(conn, supplier_id, purchase_date, items, paid=0,
             raise SaleError("Prices cannot be negative.")
         line = money(qty * pp)
         total += line
-        cleaned.append((med["id"], batch_no, expiry, qty, pp, sp, line))
+        cleaned.append((med["id"], med["name"], batch_no, expiry, qty, pp, sp, line))
     total = money(total)
     paid = money(paid)
     if paid < 0 or paid > total:
         raise SaleError("Paid amount must be between 0 and the purchase total.")
+    return total, paid, cleaned
 
+
+def create_purchase(conn, supplier_id, purchase_date, items, paid=0,
+                    notes="", created_by=""):
+    """items: [{medicine_id, batch_no, expiry_date, qty_units,
+                purchase_price, sale_price}] (prices per smallest unit)."""
+    total, paid, cleaned = _clean_purchase(conn, supplier_id, items, paid)
     purchase_id = conn.insert(
         "INSERT INTO purchases (supplier_id, purchase_date, total, paid, notes, "
         "created_by, created_at) VALUES (?,?,?,?,?,?,?)",
@@ -268,7 +277,7 @@ def create_purchase(conn, supplier_id, purchase_date, items, paid=0,
     conn.execute("UPDATE purchases SET invoice_no=? WHERE id=?",
                  ("PUR-{}-{:04d}".format(purchase_date.replace("-", ""), purchase_id),
                   purchase_id))
-    for mid, batch_no, expiry, qty, pp, sp, line in cleaned:
+    for mid, _name, batch_no, expiry, qty, pp, sp, line in cleaned:
         existing = conn.fetchone(
             "SELECT id FROM batches WHERE medicine_id=? AND batch_no=? AND expiry_date=?",
             (mid, batch_no, expiry))
@@ -288,6 +297,188 @@ def create_purchase(conn, supplier_id, purchase_date, items, paid=0,
             "VALUES (?,?,?,?,?,?,?,?,?)",
             (purchase_id, mid, batch_id, batch_no, expiry, qty, pp, sp, line))
     return purchase_id
+
+
+def _purchase_old_items(conn, purchase_id):
+    """Old purchase items with their batch rows resolved.
+    Returns (items, old_qty_by_batch, batches_by_id)."""
+    items = conn.fetchall(
+        "SELECT pi.*, m.name AS med_name FROM purchase_items pi "
+        "JOIN medicines m ON m.id=pi.medicine_id WHERE pi.purchase_id=? "
+        "ORDER BY pi.id", (purchase_id,))
+    old_qty, batches = {}, {}
+    for it in items:
+        batch = None
+        if it.get("batch_id"):
+            batch = conn.fetchone("SELECT * FROM batches WHERE id=?",
+                                  (it["batch_id"],))
+        if not batch:  # legacy rows: resolve by identity
+            batch = conn.fetchone(
+                "SELECT * FROM batches WHERE medicine_id=? AND batch_no=? "
+                "AND expiry_date=? ORDER BY id LIMIT 1",
+                (it["medicine_id"], it["batch_no"], it["expiry_date"]))
+        if not batch:
+            raise SaleError(
+                f"Stock batch {it['batch_no']} for {it['med_name']} no longer "
+                "exists, so this purchase cannot be changed safely. "
+                "Nothing was changed.")
+        it["batch_id"] = batch["id"]
+        batches[batch["id"]] = batch
+        old_qty[batch["id"]] = old_qty.get(batch["id"], 0) + int(it["qty_units"])
+    return items, old_qty, batches
+
+
+def _check_stock_reversal(batches, old_qty, deltas, action):
+    """Block if applying net deltas would drive any batch below zero
+    (i.e. stock from this purchase has already been sold)."""
+    for batch_id, delta in deltas.items():
+        batch = batches[batch_id]
+        current = int(batch["qty_units"])
+        if current + delta >= 0:
+            continue
+        med_name = batch.get("med_name") or "this medicine"
+        sold = max(old_qty.get(batch_id, 0) - current, -(current + delta))
+        raise SaleError(
+            f"Cannot {action} this purchase: {sold} unit(s) of {med_name} "
+            f"(Batch {batch['batch_no']}) from this purchase have already "
+            f"been sold, so stock cannot be reduced by more than the "
+            f"{current} unit(s) still in stock. Nothing was changed.")
+
+
+def update_purchase(conn, purchase_id, supplier_id, purchase_date, items,
+                    paid=0, notes=""):
+    """Edit a purchase in one transaction: reverse old stock, apply new.
+
+    Rules:
+    - Net stock delta per batch must not go negative (sold stock blocks).
+    - Purchase-price change on an existing batch is allowed only when the
+      batch belongs solely to this purchase and nothing was sold from it;
+      otherwise the edit is blocked with a clear message (never silently
+      reprice shared/sold stock). Sale price may always be updated (it only
+      affects future sales).
+    - Supplier balance is computed from purchases, so supplier/total/paid
+      changes (incl. changing supplier) are exact automatically.
+    - Invoice number stays the same."""
+    purchase = conn.fetchone("SELECT * FROM purchases WHERE id=?",
+                             (int(purchase_id),))
+    if not purchase:
+        raise SaleError("Purchase not found.")
+    total, paid, cleaned = _clean_purchase(
+        conn, supplier_id, items, paid,
+        allow_supplier_id=int(purchase["supplier_id"]))
+    _old_items, old_qty, batches = _purchase_old_items(conn, int(purchase_id))
+    for b in batches.values():
+        med = conn.fetchone("SELECT name FROM medicines WHERE id=?",
+                            (b["medicine_id"],))
+        b["med_name"] = med["name"] if med else "Medicine"
+
+    # Resolve each new item to an existing batch or a to-be-created batch.
+    deltas = {bid: -qty for bid, qty in old_qty.items()}
+    resolved = []       # (cleaned tuple, batch_id or None, create_key or None)
+    price_updates = {}  # batch_id -> (pp, sp)
+    for mid, name, batch_no, expiry, qty, pp, sp, line in cleaned:
+        candidates = conn.fetchall(
+            "SELECT * FROM batches WHERE medicine_id=? AND batch_no=? "
+            "AND expiry_date=? ORDER BY id", (mid, batch_no, expiry))
+        target = None
+        for cand in candidates:  # prefer an exact-price batch
+            if money(cand["purchase_price"]) == pp and money(cand["sale_price"]) == sp:
+                target = cand
+                break
+        if target is None and candidates:
+            target = candidates[0]
+        if target is None:
+            resolved.append(((mid, name, batch_no, expiry, qty, pp, sp, line),
+                             None, (mid, batch_no, expiry, pp, sp)))
+            continue
+        bid = target["id"]
+        batches.setdefault(bid, dict(target, med_name=name))
+        deltas[bid] = deltas.get(bid, 0) + qty
+        if bid in price_updates and price_updates[bid] != (pp, sp):
+            raise SaleError(
+                f"Batch {batch_no} for {name} is listed twice with different "
+                "prices. Use one row per batch, or different batch numbers. "
+                "Nothing was changed.")
+        if money(target["purchase_price"]) != pp:
+            other_refs = conn.fetchone(
+                "SELECT COUNT(*) AS n FROM purchase_items WHERE batch_id=? "
+                "AND purchase_id<>?", (bid, int(purchase_id)))["n"]
+            sold_refs = conn.fetchone(
+                "SELECT COUNT(*) AS n FROM sale_items WHERE batch_id=?",
+                (bid,))["n"]
+            exclusive = (not other_refs and not sold_refs
+                         and int(target["qty_units"]) == old_qty.get(bid, 0))
+            if not exclusive:
+                raise SaleError(
+                    f"Purchase price for {name} (Batch {batch_no}) cannot be "
+                    "changed because stock from this batch has already been "
+                    "sold or is shared with another purchase. Keep the "
+                    f"original purchase price ({fmt_rs(target['purchase_price'])}"
+                    " per unit), or enter the corrected stock under a new "
+                    "batch number. Nothing was changed.")
+        price_updates[bid] = (pp, sp)
+        resolved.append(((mid, name, batch_no, expiry, qty, pp, sp, line),
+                         bid, None))
+
+    _check_stock_reversal(batches, old_qty, deltas, "save this edit to")
+
+    # ---- apply (all validation passed) ----
+    for bid, delta in deltas.items():
+        if delta:
+            conn.execute("UPDATE batches SET qty_units=qty_units+? WHERE id=?",
+                         (delta, bid))
+    for bid, (pp, sp) in price_updates.items():
+        conn.execute(
+            "UPDATE batches SET purchase_price=?, sale_price=? WHERE id=?",
+            (pp, sp, bid))
+    created = {}
+    conn.execute("DELETE FROM purchase_items WHERE purchase_id=?",
+                 (int(purchase_id),))
+    for (mid, _name, batch_no, expiry, qty, pp, sp, line), bid, key in resolved:
+        if bid is None:
+            if key not in created:
+                created[key] = conn.insert(
+                    "INSERT INTO batches (medicine_id, batch_no, expiry_date, "
+                    "qty_units, purchase_price, sale_price, created_at) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (mid, batch_no, expiry, 0, pp, sp, now_iso()))
+            bid = created[key]
+            conn.execute("UPDATE batches SET qty_units=qty_units+? WHERE id=?",
+                         (qty, bid))
+        conn.execute(
+            "INSERT INTO purchase_items (purchase_id, medicine_id, batch_id, "
+            "batch_no, expiry_date, qty_units, purchase_price, sale_price, "
+            "line_total) VALUES (?,?,?,?,?,?,?,?,?)",
+            (int(purchase_id), mid, bid, batch_no, expiry, qty, pp, sp, line))
+    conn.execute(
+        "UPDATE purchases SET supplier_id=?, purchase_date=?, total=?, paid=?, "
+        "notes=? WHERE id=?",
+        (int(supplier_id), purchase_date, total, paid, notes, int(purchase_id)))
+    return int(purchase_id)
+
+
+def delete_purchase(conn, purchase_id):
+    """Delete a purchase, reversing its stock exactly. Blocked if any of
+    its stock was already sold. Supplier payments are supplier-level and
+    are never touched; the computed supplier balance stays exact."""
+    purchase = conn.fetchone("SELECT * FROM purchases WHERE id=?",
+                             (int(purchase_id),))
+    if not purchase:
+        raise SaleError("Purchase not found.")
+    _items, old_qty, batches = _purchase_old_items(conn, int(purchase_id))
+    for b in batches.values():
+        med = conn.fetchone("SELECT name FROM medicines WHERE id=?",
+                            (b["medicine_id"],))
+        b["med_name"] = med["name"] if med else "Medicine"
+    deltas = {bid: -qty for bid, qty in old_qty.items()}
+    _check_stock_reversal(batches, old_qty, deltas, "delete")
+    for bid, delta in deltas.items():
+        conn.execute("UPDATE batches SET qty_units=qty_units+? WHERE id=?",
+                     (delta, bid))
+    conn.execute("DELETE FROM purchase_items WHERE purchase_id=?",
+                 (int(purchase_id),))
+    conn.execute("DELETE FROM purchases WHERE id=?", (int(purchase_id),))
+    return int(purchase_id)
 
 
 def create_return(conn, sale_id, return_items, reason="", created_by="",

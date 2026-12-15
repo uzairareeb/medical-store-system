@@ -1,10 +1,11 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Settings &amp; Users{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>Settings &amp; Users</h2></div></div>
+<div class="page-head"><div><h2>{{ icon('settings', 22) }} Settings &amp; Users</h2></div></div>
 <div class="grid two">
   <div>
-    <div class="card"><h3>Store Settings</h3>
+    <div class="card"><h3>{{ icon('store', 17) }} Store Settings</h3>
       <form method="post">
         <input type="hidden" name="action" value="store">
         <div class="field"><label>Store Name *</label>
@@ -18,10 +19,10 @@
         <div class="field"><label>Near-Expiry Alert (days)</label>
           <input name="near_expiry_days" type="number" min="1" max="365"
                  value="{{ settings.near_expiry_days }}"></div>
-        <button class="btn" type="submit">Save Settings</button>
+        <button class="btn" type="submit">{{ icon('save', 16) }} Save Settings</button>
       </form>
     </div>
-    <div class="card"><h3>Change My Password</h3>
+    <div class="card"><h3>{{ icon('key-round', 17) }} Change My Password</h3>
       <form method="post">
         <input type="hidden" name="action" value="password">
         <div class="field"><label>Current Password</label>
@@ -30,16 +31,16 @@
           <input name="new_password" type="password" required minlength="6"></div>
         <div class="field"><label>Confirm New Password</label>
           <input name="confirm_password" type="password" required minlength="6"></div>
-        <button class="btn" type="submit">Change Password</button>
+        <button class="btn" type="submit">{{ icon('key-round', 16) }} Change Password</button>
       </form>
     </div>
-    <div class="card"><h3>Backup</h3>
+    <div class="card"><h3>{{ icon('database', 17) }} Backup</h3>
       <p class="muted">Download a full JSON backup of all data (passwords excluded).
       Keep a copy outside the system.</p>
-      <a class="btn" href="{{ url_for('backup') }}">⬇ Download JSON Backup</a>
+      <a class="btn" href="{{ url_for('backup') }}">{{ icon('download', 16) }} Download JSON Backup</a>
     </div>
     <div class="card" style="border-color:#e5b4ae">
-      <h3 style="color:var(--red)">⚠ Danger Zone — Clear All Business Data</h3>
+      <h3 style="color:var(--red)">{{ icon('triangle-alert', 17) }} Danger Zone — Clear All Business Data</h3>
       <p class="muted">This permanently deletes <b>all</b> medicines,
       batches/stock, sales, returns, purchases, suppliers, customers,
       expenses, companies and categories — demo data or real data.
@@ -50,12 +51,12 @@
             onsubmit="return confirm('Delete ALL business data? Users and store settings will be kept. This cannot be undone.')">
         <div class="field"><label>Type RESET to confirm</label>
           <input name="confirm_text" placeholder="RESET" autocomplete="off"></div>
-        <button class="btn danger" type="submit">🗑 Clear All Business Data</button>
+        <button class="btn danger" type="submit">{{ icon('trash-2', 16) }} Clear All Business Data</button>
       </form>
     </div>
   </div>
   <div>
-    <div class="card"><h3>Users</h3>
+    <div class="card"><h3>{{ icon('users', 17) }} Users</h3>
       <table><tr><th>Username</th><th>Role</th><th>Status</th><th>Actions</th></tr>
         {% for u in users %}
         <tr><td><b>{{ u.username }}</b></td>
@@ -79,7 +80,7 @@
         {% endfor %}
       </table>
     </div>
-    <div class="card"><h3>Add User</h3>
+    <div class="card"><h3>{{ icon('user-plus', 17) }} Add User</h3>
       <form method="post">
         <input type="hidden" name="action" value="add_user">
         <div class="field"><label>Username *</label><input name="username" required></div>
@@ -88,7 +89,7 @@
         <div class="field"><label>Role</label>
           <select name="role"><option value="cashier">Cashier</option>
           <option value="admin">Admin</option></select></div>
-        <button class="btn" type="submit">Add User</button>
+        <button class="btn" type="submit">{{ icon('user-plus', 16) }} Add User</button>
       </form>
       <p class="muted" style="margin-top:10px">Cashier can use POS, view sales and manage
       customers/udhaar. Admin has full access including purchases, reports and settings.</p>

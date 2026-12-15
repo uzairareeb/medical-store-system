@@ -1,3 +1,4 @@
+{% from "_icons.html" import icon, icon_sprite %}
 <!doctype html>
 <html lang="en">
 <head>
@@ -7,37 +8,38 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+{{ icon_sprite() }}
 <div class="layout">
   <aside class="sidebar">
     <div class="brand">
-      <div class="mark">+</div>
+      <div class="mark">{{ icon('cross', 22) }}</div>
       <div><h1>{{ settings.store_name or 'City Medical Store' }}</h1>
       <small>Medical Store System</small></div>
     </div>
     <nav class="nav">
-      <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint=='dashboard' }}">▦ Dashboard</a>
-      <a href="{{ url_for('pos') }}" class="{{ 'active' if request.endpoint=='pos' }}">🛒 POS Sale</a>
-      <a href="{{ url_for('sales') }}" class="{{ 'active' if request.endpoint in ('sales','receipt') }}">🧾 Sales</a>
-      <a href="{{ url_for('returns') }}" class="{{ 'active' if request.endpoint=='returns' }}">↩ Sale Returns</a>
+      <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint=='dashboard' }}">{{ icon('layout-dashboard', 18) }}<span>Dashboard</span></a>
+      <a href="{{ url_for('pos') }}" class="{{ 'active' if request.endpoint=='pos' }}">{{ icon('scan-barcode', 18) }}<span>POS Sale</span></a>
+      <a href="{{ url_for('sales') }}" class="{{ 'active' if request.endpoint in ('sales','receipt') }}">{{ icon('receipt', 18) }}<span>Sales</span></a>
+      <a href="{{ url_for('returns') }}" class="{{ 'active' if request.endpoint=='returns' }}">{{ icon('undo-2', 18) }}<span>Sale Returns</span></a>
       <div class="sep">Inventory</div>
-      <a href="{{ url_for('medicines') }}" class="{{ 'active' if request.endpoint and 'medicine' in request.endpoint }}">💊 Medicines</a>
-      <a href="{{ url_for('stock') }}" class="{{ 'active' if request.endpoint=='stock' }}">📦 Stock &amp; Expiry</a>
+      <a href="{{ url_for('medicines') }}" class="{{ 'active' if request.endpoint and 'medicine' in request.endpoint }}">{{ icon('pill', 18) }}<span>Medicines</span></a>
+      <a href="{{ url_for('stock') }}" class="{{ 'active' if request.endpoint=='stock' }}">{{ icon('calendar-clock', 18) }}<span>Stock &amp; Expiry</span></a>
       {% if user and user.role=='admin' %}
-      <a href="{{ url_for('purchases') }}" class="{{ 'active' if request.endpoint and 'purchase' in request.endpoint }}">🚚 Purchases</a>
-      <a href="{{ url_for('suppliers') }}" class="{{ 'active' if request.endpoint and 'supplier' in request.endpoint }}">🏭 Suppliers</a>
+      <a href="{{ url_for('purchases') }}" class="{{ 'active' if request.endpoint and 'purchase' in request.endpoint }}">{{ icon('truck', 18) }}<span>Purchases</span></a>
+      <a href="{{ url_for('suppliers') }}" class="{{ 'active' if request.endpoint and 'supplier' in request.endpoint }}">{{ icon('building-2', 18) }}<span>Suppliers</span></a>
       {% endif %}
       <div class="sep">Accounts</div>
-      <a href="{{ url_for('customers') }}" class="{{ 'active' if request.endpoint and 'customer' in request.endpoint }}">👥 Customers / Udhaar</a>
+      <a href="{{ url_for('customers') }}" class="{{ 'active' if request.endpoint and 'customer' in request.endpoint }}">{{ icon('hand-coins', 18) }}<span>Customers / Udhaar</span></a>
       {% if user and user.role=='admin' %}
-      <a href="{{ url_for('expenses') }}" class="{{ 'active' if request.endpoint=='expenses' }}">💸 Expenses</a>
-      <a href="{{ url_for('reports') }}" class="{{ 'active' if request.endpoint=='reports' }}">📊 Reports</a>
-      <a href="{{ url_for('masters') }}" class="{{ 'active' if request.endpoint=='masters' }}">🏷 Companies &amp; Categories</a>
-      <a href="{{ url_for('settings_page') }}" class="{{ 'active' if request.endpoint=='settings_page' }}">⚙ Settings &amp; Users</a>
+      <a href="{{ url_for('expenses') }}" class="{{ 'active' if request.endpoint=='expenses' }}">{{ icon('banknote', 18) }}<span>Expenses</span></a>
+      <a href="{{ url_for('reports') }}" class="{{ 'active' if request.endpoint=='reports' }}">{{ icon('chart-column', 18) }}<span>Reports</span></a>
+      <a href="{{ url_for('masters') }}" class="{{ 'active' if request.endpoint=='masters' }}">{{ icon('layers', 18) }}<span>Companies &amp; Categories</span></a>
+      <a href="{{ url_for('settings_page') }}" class="{{ 'active' if request.endpoint=='settings_page' }}">{{ icon('settings', 18) }}<span>Settings &amp; Users</span></a>
       {% endif %}
     </nav>
     <div class="side-foot">
       {{ user.username if user }} · <span class="badge role">{{ user.role if user }}</span><br>
-      <a href="{{ url_for('logout') }}">Log out</a>
+      <a href="{{ url_for('logout') }}">{{ icon('log-out', 16) }}<span>Log out</span></a>
     </div>
   </aside>
   <main class="main">

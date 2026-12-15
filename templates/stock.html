@@ -1,7 +1,8 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Stock &amp; Expiry{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>Stock &amp; Expiry</h2>
+<div class="page-head"><div><h2>{{ icon('calendar-clock', 22) }} Stock &amp; Expiry</h2>
 <p>Batch-wise stock · near-expiry window {{ near_days }} days · expired stock cannot be sold</p></div></div>
 <form class="toolbar" method="get">
   <input name="q" value="{{ q }}" placeholder="Search medicine or batch…">
@@ -11,7 +12,7 @@
     <option value="near" {{ 'selected' if filt=='near' }}>Near Expiry</option>
     <option value="expired" {{ 'selected' if filt=='expired' }}>Expired</option>
   </select>
-  <button class="btn secondary" type="submit">Filter</button>
+  <button class="btn secondary" type="submit">{{ icon('funnel', 16) }} Filter</button>
 </form>
 <div class="card">
 {% if batches %}

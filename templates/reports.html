@@ -1,18 +1,19 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Reports{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>Reports</h2><p>{{ fdate(date_from) }} to {{ fdate(date_to) }}</p></div>
+<div class="page-head"><div><h2>{{ icon('chart-column', 22) }} Reports</h2><p>{{ fdate(date_from) }} to {{ fdate(date_to) }}</p></div>
 <div>
-  <a class="btn secondary" href="{{ url_for('export_medicines') }}">Medicines CSV</a>
-  <a class="btn secondary" href="{{ url_for('export_stock') }}">Stock CSV</a>
-  <a class="btn secondary" href="{{ url_for('export_sales') }}">Sales CSV</a>
-  <a class="btn" href="{{ url_for('backup') }}">⬇ JSON Backup</a>
+  <a class="btn secondary" href="{{ url_for('export_medicines') }}">{{ icon('download', 16) }} Medicines CSV</a>
+  <a class="btn secondary" href="{{ url_for('export_stock') }}">{{ icon('download', 16) }} Stock CSV</a>
+  <a class="btn secondary" href="{{ url_for('export_sales') }}">{{ icon('download', 16) }} Sales CSV</a>
+  <a class="btn" href="{{ url_for('backup') }}">{{ icon('database', 16) }} JSON Backup</a>
 </div></div>
 
 <form class="toolbar" method="get">
   <input name="from" type="date" value="{{ date_from }}">
   <input name="to" type="date" value="{{ date_to }}">
-  <button class="btn" type="submit">Show Report</button>
+  <button class="btn" type="submit">{{ icon('chart-column', 16) }} Show Report</button>
 </form>
 
 <div class="grid stats" style="margin-bottom:15px">
@@ -30,7 +31,7 @@
 </div>
 
 <div class="grid two">
-  <div class="card"><h3>Expiry Report (expired + next {{ near_days }} days)</h3>
+  <div class="card"><h3>{{ icon('calendar-clock', 17) }} Expiry Report (expired + next {{ near_days }} days)</h3>
     {% if expiry_rows %}
     <table><tr><th>Medicine</th><th>Batch</th><th>Expiry</th><th>Status</th><th class="num">Qty</th></tr>
       {% for b in expiry_rows %}
@@ -39,9 +40,9 @@
         <td><span class="badge {{ b.status }}">{{ b.status_label }}</span></td>
         <td class="num">{{ b.qty_units }}</td></tr>
       {% endfor %}</table>
-    {% else %}<p class="empty">Nothing expiring soon. 👍</p>{% endif %}
+    {% else %}<p class="empty">{{ icon('circle-check', 16) }} Nothing expiring soon.</p>{% endif %}
   </div>
-  <div class="card"><h3>Low Stock Report</h3>
+  <div class="card"><h3>{{ icon('triangle-alert', 17) }} Low Stock Report</h3>
     {% if low_rows %}
     <table><tr><th>Medicine</th><th class="num">Stock</th><th class="num">Reorder Level</th></tr>
       {% for m in low_rows %}
@@ -51,14 +52,14 @@
       {% endfor %}</table>
     {% else %}<p class="empty">No low-stock medicines.</p>{% endif %}
   </div>
-  <div class="card"><h3>Customer Balances (Udhaar)</h3>
+  <div class="card"><h3>{{ icon('hand-coins', 17) }} Customer Balances (Udhaar)</h3>
     <table><tr><th>Customer</th><th>Phone</th><th class="num">Balance</th></tr>
       {% for r in customer_rows %}
       <tr><td><a href="{{ url_for('customer_detail', party_id=r.id) }}">{{ r.name }}</a></td>
         <td>{{ r.phone or '—' }}</td><td class="num"><b>{{ rs(r.balance) }}</b></td></tr>
       {% endfor %}</table>
   </div>
-  <div class="card"><h3>Supplier Balances (Payable)</h3>
+  <div class="card"><h3>{{ icon('wallet', 17) }} Supplier Balances (Payable)</h3>
     <table><tr><th>Supplier</th><th>Phone</th><th class="num">Balance</th></tr>
       {% for r in supplier_rows %}
       <tr><td><a href="{{ url_for('supplier_detail', party_id=r.id) }}">{{ r.name }}</a></td>

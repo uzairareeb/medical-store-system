@@ -11,7 +11,8 @@ os.environ.pop("DATABASE_URL", None)
 
 from app import create_app  # noqa: E402
 from medical.core import (SaleError, create_purchase, create_return,  # noqa: E402
-                          create_sale, customer_balance, money, now_iso,
+                          create_sale, customer_balance, delete_purchase,
+                          money, now_iso, update_purchase,
                           sales_profit, supplier_balance, today)
 from medical.db import get_conn, init_db  # noqa: E402
 from medical.importer import TEMPLATE_HEADERS  # noqa: E402
@@ -448,3 +449,205 @@ class TestImportAndClear(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPurchaseEditDelete(Base):
+    def supplier(self, name, opening=0):
+        return self.c.insert(
+            "INSERT INTO suppliers (name, opening_balance, created_at) "
+            "VALUES (?,?,?)", (name, opening, now_iso()))
+
+    def purchase(self, sup, med, qty=100, pp=5, sp=8, paid=200, batch_no="E1"):
+        pid = create_purchase(self.c, sup, d(0), [{
+            "medicine_id": med, "batch_no": batch_no, "expiry_date": d(365),
+            "qty_units": qty, "purchase_price": pp, "sale_price": sp}], paid=paid)
+        self.c.commit()
+        return pid
+
+    def batch_of(self, med, batch_no="E1"):
+        return self.c.fetchone(
+            "SELECT * FROM batches WHERE medicine_id=? AND batch_no=?",
+            (med, batch_no))
+
+    def item(self, med, qty, pp=5, sp=8, batch_no="E1"):
+        return {"medicine_id": med, "batch_no": batch_no,
+                "expiry_date": d(365), "qty_units": qty,
+                "purchase_price": pp, "sale_price": sp}
+
+    def test_edit_qty_up_down_and_item_add_remove(self):
+        med_a = self.medicine("Edit Med A")
+        med_b = self.medicine("Edit Med B")
+        sup = self.supplier("Edit Supplier", opening=1000)
+        pid = self.purchase(sup, med_a)  # 100 x Rs5 = 500, paid 200
+        self.assertEqual(supplier_balance(self.c, sup), 1300.00)
+
+        update_purchase(self.c, pid, sup, d(0), [self.item(med_a, 150)],
+                        paid=200)
+        self.c.commit()
+        self.assertEqual(self.batch_of(med_a)["qty_units"], 150)
+        self.assertEqual(supplier_balance(self.c, sup), 1550.00)  # 1000+750-200
+
+        update_purchase(self.c, pid, sup, d(0),
+                        [self.item(med_a, 60),
+                         self.item(med_b, 20, pp=10, sp=15, batch_no="E2")],
+                        paid=100)
+        self.c.commit()
+        self.assertEqual(self.batch_of(med_a)["qty_units"], 60)
+        self.assertEqual(self.batch_of(med_b, "E2")["qty_units"], 20)
+        # total 300+200=500, paid 100 -> 1000+400
+        self.assertEqual(supplier_balance(self.c, sup), 1400.00)
+
+        update_purchase(self.c, pid, sup, d(0), [self.item(med_a, 60)],
+                        paid=100)
+        self.c.commit()
+        self.assertEqual(self.batch_of(med_b, "E2")["qty_units"], 0)
+        self.assertEqual(supplier_balance(self.c, sup), 1200.00)  # 1000+300-100
+
+    def test_edit_price_total_and_paid(self):
+        med = self.medicine("Edit Price Med")
+        sup = self.supplier("Edit Price Supplier")
+        pid = self.purchase(sup, med, paid=200)
+        update_purchase(self.c, pid, sup, d(0),
+                        [self.item(med, 100, pp=6, sp=9)], paid=600)
+        self.c.commit()
+        batch = self.batch_of(med)
+        self.assertEqual(money(batch["purchase_price"]), 6.00)
+        self.assertEqual(money(batch["sale_price"]), 9.00)
+        purchase = self.c.fetchone("SELECT * FROM purchases WHERE id=?", (pid,))
+        self.assertEqual(money(purchase["total"]), 600.00)
+        self.assertEqual(supplier_balance(self.c, sup), 0.00)
+
+    def test_edit_supplier_change_balances(self):
+        med = self.medicine("Edit Supplier Med")
+        sup1 = self.supplier("Edit Supplier One", opening=100)
+        sup2 = self.supplier("Edit Supplier Two", opening=50)
+        pid = self.purchase(sup1, med, paid=200)  # total 500
+        self.assertEqual(supplier_balance(self.c, sup1), 400.00)
+        self.assertEqual(supplier_balance(self.c, sup2), 50.00)
+        update_purchase(self.c, pid, sup2, d(0), [self.item(med, 100)],
+                        paid=500)
+        self.c.commit()
+        self.assertEqual(supplier_balance(self.c, sup1), 100.00)
+        self.assertEqual(supplier_balance(self.c, sup2), 50.00)
+
+    def test_edit_blocked_when_stock_sold(self):
+        med = self.medicine("Edit Sold Med")
+        sup = self.supplier("Edit Sold Supplier")
+        pid = self.purchase(sup, med, paid=500)
+        create_sale(self.c, [{"medicine_id": med, "qty": 40, "unit": "unit"}],
+                    paid=320)
+        self.c.commit()
+        self.assertEqual(self.batch_of(med)["qty_units"], 60)
+        with self.assertRaises(SaleError) as ctx:
+            update_purchase(self.c, pid, sup, d(0), [self.item(med, 30)],
+                            paid=150)
+        self.c.rollback()
+        self.assertIn("already been sold", str(ctx.exception))
+        self.assertEqual(self.batch_of(med)["qty_units"], 60)
+        purchase = self.c.fetchone("SELECT * FROM purchases WHERE id=?", (pid,))
+        self.assertEqual(money(purchase["total"]), 500.00)
+        # Reducing only to the sold amount (100 -> 80, 40 sold) is allowed.
+        update_purchase(self.c, pid, sup, d(0), [self.item(med, 80)],
+                        paid=400)
+        self.c.commit()
+        self.assertEqual(self.batch_of(med)["qty_units"], 40)
+
+    def test_edit_purchase_price_blocked_when_shared_or_sold(self):
+        med = self.medicine("Edit Shared Med")
+        sup = self.supplier("Edit Shared Supplier")
+        pid = self.purchase(sup, med, paid=500)
+        self.purchase(sup, med, qty=50, paid=250)  # same batch, now 150
+        with self.assertRaises(SaleError) as ctx:
+            update_purchase(self.c, pid, sup, d(0),
+                            [self.item(med, 100, pp=6)], paid=600)
+        self.c.rollback()
+        self.assertIn("cannot be changed", str(ctx.exception))
+        self.assertEqual(money(self.batch_of(med)["purchase_price"]), 5.00)
+        self.assertEqual(self.batch_of(med)["qty_units"], 150)
+
+        med2 = self.medicine("Edit Sold Price Med")
+        pid2 = self.purchase(sup, med2, paid=500, batch_no="E9")
+        create_sale(self.c, [{"medicine_id": med2, "qty": 10, "unit": "unit"}],
+                    paid=80)
+        self.c.commit()
+        with self.assertRaises(SaleError):
+            update_purchase(self.c, pid2, sup, d(0),
+                            [self.item(med2, 100, pp=6, batch_no="E9")],
+                            paid=600)
+        self.c.rollback()
+
+    def test_delete_reverses_stock_and_balance_keeps_payments(self):
+        med = self.medicine("Delete Med")
+        sup = self.supplier("Delete Supplier", opening=1000)
+        pid = self.purchase(sup, med, paid=200)  # balance 1300
+        self.c.execute(
+            "INSERT INTO supplier_payments (supplier_id, payment_date, amount, "
+            "created_at) VALUES (?,?,?,?)", (sup, d(0), 100, now_iso()))
+        self.c.commit()
+        self.assertEqual(supplier_balance(self.c, sup), 1200.00)
+        delete_purchase(self.c, pid)
+        self.c.commit()
+        self.assertEqual(self.batch_of(med)["qty_units"], 0)
+        self.assertIsNone(self.c.fetchone(
+            "SELECT id FROM purchases WHERE id=?", (pid,)))
+        self.assertEqual(supplier_balance(self.c, sup), 900.00)  # 1000 - 100
+        pays = self.c.fetchone(
+            "SELECT COUNT(*) AS n FROM supplier_payments WHERE supplier_id=?",
+            (sup,))
+        self.assertEqual(pays["n"], 1)
+
+    def test_delete_blocked_when_stock_sold(self):
+        med = self.medicine("Delete Sold Med")
+        sup = self.supplier("Delete Sold Supplier")
+        pid = self.purchase(sup, med, paid=500)
+        create_sale(self.c, [{"medicine_id": med, "qty": 10, "unit": "unit"}],
+                    paid=80)
+        self.c.commit()
+        with self.assertRaises(SaleError) as ctx:
+            delete_purchase(self.c, pid)
+        self.c.rollback()
+        self.assertIn("already been sold", str(ctx.exception))
+        self.assertEqual(self.batch_of(med)["qty_units"], 90)
+        self.assertIsNotNone(self.c.fetchone(
+            "SELECT id FROM purchases WHERE id=?", (pid,)))
+
+    def test_purchase_edit_delete_routes_and_roles(self):
+        med = self.medicine("Route Edit Med")
+        sup = self.supplier("Route Edit Supplier")
+        pid = self.purchase(sup, med, paid=200)
+
+        cashier = app.test_client()
+        cashier.post("/login", data={"username": "cashier",
+                                     "password": "cashier123"})
+        self.assertEqual(cashier.get(f"/purchases/{pid}/edit").status_code, 403)
+        self.assertEqual(cashier.post(f"/purchases/{pid}/edit",
+                                      data={}).status_code, 403)
+        self.assertEqual(cashier.post(f"/purchases/{pid}/delete").status_code,
+                         403)
+
+        admin = app.test_client()
+        admin.post("/login", data={"username": "admin", "password": "admin123"})
+        listing = admin.get("/purchases")
+        self.assertIn(b"Edit", listing.data)
+        self.assertIn(b"Delete", listing.data)
+        detail = admin.get(f"/purchases/{pid}")
+        self.assertIn(b"Edit Purchase", detail.data)
+        self.assertIn(b"Delete Purchase", detail.data)
+        edit_page = admin.get(f"/purchases/{pid}/edit")
+        self.assertEqual(edit_page.status_code, 200)
+        self.assertIn(b"Save Changes", edit_page.data)
+        self.assertIn(b"Route Edit Med", edit_page.data)
+
+        res = admin.post(f"/purchases/{pid}/edit", data={
+            "supplier_id": sup, "purchase_date": d(0), "paid": "250",
+            "notes": "", "medicine_id": [str(med)], "batch_no": ["E1"],
+            "expiry_date": [d(365)], "qty": ["50"], "unit": ["unit"],
+            "purchase_price": ["5"], "sale_price": ["8"]})
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(self.batch_of(med)["qty_units"], 50)
+
+        res = admin.post(f"/purchases/{pid}/delete")
+        self.assertEqual(res.status_code, 302)
+        self.assertEqual(self.batch_of(med)["qty_units"], 0)
+        self.assertIsNone(self.c.fetchone(
+            "SELECT id FROM purchases WHERE id=?", (pid,)))

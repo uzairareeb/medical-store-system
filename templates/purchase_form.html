@@ -1,32 +1,43 @@
 {% extends "base.html" %}
-{% block title %}New Purchase{% endblock %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ 'Edit Purchase ' ~ purchase.invoice_no if purchase else 'New Purchase' }}{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>New Purchase</h2>
-<p>Prices are per smallest unit (per tablet / per bottle). Stock increases automatically.</p></div>
-<a class="btn secondary" href="{{ url_for('purchases') }}">← Purchases</a></div>
+<div class="page-head"><div><h2>{{ 'Edit Purchase ' ~ purchase.invoice_no if purchase else 'New Purchase' }}</h2>
+<p>Prices are per smallest unit (per tablet / per bottle).
+{% if purchase %}Saving adjusts stock and the supplier balance automatically.
+If stock from this purchase has already been sold, quantity cannot be reduced below the sold amount.
+{% else %}Stock increases automatically.{% endif %}</p></div>
+<a class="btn secondary" href="{{ url_for('purchase_detail', purchase_id=purchase.id) if purchase else url_for('purchases') }}">{{ icon('arrow-left', 15) }} {{ 'Purchase' if purchase else 'Purchases' }}</a></div>
 <div class="card">
 <form method="post" id="purchase-form">
   <div class="row">
     <div class="field"><label>Supplier *</label>
       <select name="supplier_id" required><option value="">— Select supplier —</option>
-        {% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}</select></div>
+        {% for s in suppliers %}<option value="{{ s.id }}"
+          {{ 'selected' if (form.supplier_id|string == s.id|string) or (not form and purchase and purchase.supplier_id == s.id) }}>{{ s.name }}</option>{% endfor %}</select></div>
     <div class="field"><label>Purchase Date *</label>
-      <input name="purchase_date" type="date" required value="{{ today_iso }}"></div>
+      <input name="purchase_date" type="date" required
+        value="{{ form.purchase_date or ((purchase.purchase_date|string)[:10] if purchase else today_iso) }}"></div>
     <div class="field"><label>Paid Amount (Rs)</label>
-      <input name="paid" id="paid" type="number" step="0.01" min="0" value="0"></div>
-    <div class="field"><label>Notes</label><input name="notes"></div>
+      <input name="paid" id="paid" type="number" step="0.01" min="0"
+        value="{{ form.paid if form.paid is defined and form.paid != '' else (purchase.paid if purchase else 0) }}"></div>
+    <div class="field"><label>Notes</label>
+      <input name="notes" value="{{ form.notes if form.notes is defined else (purchase.notes if purchase else '') }}"></div>
   </div>
 
-  <h3 style="margin-top:18px">Items</h3>
+  <h3 style="margin-top:18px">{{ icon('clipboard-list', 17) }} Items</h3>
   <div id="items"></div>
-  <button class="btn secondary" type="button" id="add-row">+ Add Item</button>
+  <button class="btn secondary" type="button" id="add-row">{{ icon('plus', 16) }} Add Item</button>
 
   <div class="totals" style="max-width:340px;margin-left:auto;margin-top:16px">
     <div class="grand"><span>Purchase Total</span><span id="grand">Rs 0.00</span></div>
     <div><span>Balance due to supplier</span><span id="due">Rs 0.00</span></div>
   </div>
   <div class="actions" style="margin-top:14px">
-    <button class="btn" type="submit">Save Purchase &amp; Update Stock</button>
+    <button class="btn" type="submit">{{ icon('save', 16) }} {{ 'Save Changes & Adjust Stock' if purchase else 'Save Purchase & Update Stock' }}</button>
+    {% if purchase %}
+    <a class="btn secondary" href="{{ url_for('purchase_detail', purchase_id=purchase.id) }}">{{ icon('x', 16) }} Cancel</a>
+    {% endif %}
   </div>
 </form>
 </div>
@@ -48,13 +59,14 @@
       <input name="sale_price" type="number" step="0.01" min="0" value="0"></div>
     <div class="field"><label>Line Total</label>
       <div class="line-total" style="font-weight:700;padding-top:9px">Rs 0.00</div>
-      <button class="btn small danger remove-row" type="button" style="margin-top:6px">Remove</button></div>
+      <button class="btn small danger remove-row" type="button" style="margin-top:6px">{{ icon('trash-2', 14) }} Remove</button></div>
   </div>
 </template>
 {% endblock %}
 {% block scripts %}
 <script>
 const items=document.getElementById('items'), tpl=document.getElementById('row-template');
+const initialRows={{ rows|tojson }};
 function fmt(n){return 'Rs '+n.toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});}
 function recalc(){
   let total=0;
@@ -68,15 +80,24 @@ function recalc(){
   document.getElementById('grand').textContent=fmt(total);
   document.getElementById('due').textContent=fmt(Math.max(total-(+document.getElementById('paid').value||0),0));
 }
-function addRow(){
+function addRow(data){
   const node=tpl.content.cloneNode(true); items.appendChild(node);
   const row=items.lastElementChild;
+  if(data){
+    row.querySelector('select[name=medicine_id]').value=String(data.medicine_id||'');
+    row.querySelector('input[name=batch_no]').value=data.batch_no||'';
+    row.querySelector('input[name=expiry_date]').value=(data.expiry_date||'').slice(0,10);
+    row.querySelector('.qty').value=data.qty||1;
+    row.querySelector('.unit').value=data.unit||'unit';
+    row.querySelector('.pp').value=data.purchase_price||0;
+    row.querySelector('input[name=sale_price]').value=data.sale_price||0;
+  }
   row.querySelector('.remove-row').onclick=()=>{row.remove();recalc();};
   row.querySelectorAll('input,select').forEach(el=>el.addEventListener('input',recalc));
   recalc();
 }
-document.getElementById('add-row').onclick=addRow;
+document.getElementById('add-row').onclick=()=>addRow();
 document.getElementById('paid').addEventListener('input',recalc);
-addRow();
+if(initialRows.length){initialRows.forEach(addRow);}else{addRow();}
 </script>
 {% endblock %}

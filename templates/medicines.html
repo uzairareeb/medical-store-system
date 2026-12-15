@@ -1,11 +1,12 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Medicines{% endblock %}
 {% block content %}
 <div class="page-head">
-  <div><h2>Medicines</h2><p>{{ medicines|length }} medicine(s)</p></div>
+  <div><h2>{{ icon('pill', 22) }} Medicines</h2><p>{{ medicines|length }} medicine(s)</p></div>
   {% if user.role=='admin' %}<span>
-    <a class="btn secondary" href="{{ url_for('medicine_import') }}">⬆ Import Excel/CSV</a>
-    <a class="btn" href="{{ url_for('medicine_new') }}">+ Add Medicine</a></span>{% endif %}
+    <a class="btn secondary" href="{{ url_for('medicine_import') }}">{{ icon('upload', 16) }} Import Excel/CSV</a>
+    <a class="btn" href="{{ url_for('medicine_new') }}">{{ icon('plus', 16) }} Add Medicine</a></span>{% endif %}
 </div>
 <form class="toolbar" method="get">
   <input name="q" value="{{ q }}" placeholder="Search name, generic, barcode…">
@@ -15,8 +16,8 @@
     {% for ca in categories %}<option value="{{ ca.id }}" {{ 'selected' if category_id==ca.id|string }}>{{ ca.name }}</option>{% endfor %}</select>
   <select name="type"><option value="">All Types</option>
     {% for t in med_types %}<option value="{{ t }}" {{ 'selected' if med_type==t }}>{{ t }}</option>{% endfor %}</select>
-  <button class="btn secondary" type="submit">Filter</button>
-  <a class="btn secondary" href="{{ url_for('medicines') }}">Clear</a>
+  <button class="btn secondary" type="submit">{{ icon('funnel', 16) }} Filter</button>
+  <a class="btn secondary" href="{{ url_for('medicines') }}">{{ icon('x', 16) }} Clear</a>
 </form>
 <div class="card">
 {% if medicines %}
@@ -33,10 +34,10 @@
     <td class="num">{% if m.stock_qty <= m.reorder_level %}<span class="badge low">{{ m.stock_qty }}</span>{% else %}{{ m.stock_qty }}{% endif %}</td>
     <td style="white-space:nowrap">
       {% if user.role=='admin' %}
-      <a href="{{ url_for('medicine_edit', med_id=m.id) }}">Edit</a> ·
+      <a href="{{ url_for('medicine_edit', med_id=m.id) }}"class="icon-link">{{ icon('pencil', 15) }} Edit</a> ·
       <form method="post" action="{{ url_for('medicine_delete', med_id=m.id) }}" style="display:inline"
             onsubmit="return confirm('Remove {{ m.name }} from active medicines?')">
-        <button type="submit" style="border:0;background:none;color:var(--red);cursor:pointer;padding:0;font-size:14px">Delete</button>
+        <button type="submit" style="border:0;background:none;color:var(--red);cursor:pointer;padding:0;font-size:14px"class="icon-link" style="border:0;background:none;color:var(--red);cursor:pointer;padding:0;font-size:14px">{{ icon('trash-2', 15) }} Delete</button>
       </form>
       {% endif %}
     </td>
