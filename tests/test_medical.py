@@ -1,4 +1,6 @@
+import csv
 import datetime as dt
+import io
 import os
 import tempfile
 import unittest
@@ -11,7 +13,8 @@ from app import create_app  # noqa: E402
 from medical.core import (SaleError, create_purchase, create_return,  # noqa: E402
                           create_sale, customer_balance, money, now_iso,
                           sales_profit, supplier_balance, today)
-from medical.db import get_conn  # noqa: E402
+from medical.db import get_conn, init_db  # noqa: E402
+from medical.importer import TEMPLATE_HEADERS  # noqa: E402
 
 app = create_app(seed=True)
 
@@ -211,6 +214,236 @@ class TestRolesAndRoutes(unittest.TestCase):
         client = app.test_client()
         self.assertEqual(client.get("/").status_code, 302)
         self.assertEqual(client.get("/pos").status_code, 302)
+
+
+class TestImportAndClear(unittest.TestCase):
+    def login(self, client, username="admin", password="admin123"):
+        return client.post("/login", data={"username": username,
+                                           "password": password})
+
+    def upload(self, client, data, filename):
+        return client.post(
+            "/medicines/import",
+            data={"file": (io.BytesIO(data), filename)},
+            content_type="multipart/form-data", follow_redirects=True)
+
+    def count(self, sql, params=()):
+        c = get_conn()
+        try:
+            return int(c.fetchone(sql, params)["n"] or 0)
+        finally:
+            c.close()
+
+    def test_cashier_blocked_from_import_and_clear(self):
+        client = app.test_client()
+        self.login(client, "cashier", "cashier123")
+        before = self.count("SELECT COUNT(*) AS n FROM medicines")
+        self.assertEqual(client.get("/medicines/import").status_code, 403)
+        self.assertEqual(
+            client.get("/medicines/import/template.csv").status_code, 403)
+        self.assertEqual(self.upload(client, b"x", "m.csv").status_code, 403)
+        self.assertEqual(client.post(
+            "/settings/clear-data",
+            data={"confirm_text": "RESET"}).status_code, 403)
+        self.assertEqual(
+            self.count("SELECT COUNT(*) AS n FROM medicines"), before)
+
+    def test_clear_wrong_confirm_and_reset(self):
+        client = app.test_client()
+        self.login(client)
+        c = get_conn()
+        try:
+            store_name = c.fetchone(
+                "SELECT store_name FROM settings ORDER BY id LIMIT 1"
+            )["store_name"]
+            users_before = int(c.fetchone(
+                "SELECT COUNT(*) AS n FROM users")["n"])
+        finally:
+            c.close()
+        self.assertGreater(
+            self.count("SELECT COUNT(*) AS n FROM medicines"), 0)
+
+        # Wrong confirm text deletes nothing.
+        res = client.post("/settings/clear-data",
+                          data={"confirm_text": "reset"},
+                          follow_redirects=True)
+        self.assertIn(b"Nothing was deleted", res.data)
+        self.assertGreater(
+            self.count("SELECT COUNT(*) AS n FROM medicines"), 0)
+
+        # RESET clears business data, keeps users + settings.
+        res = client.post("/settings/clear-data",
+                          data={"confirm_text": "RESET"},
+                          follow_redirects=True)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn(b"All business data cleared", res.data)
+        for table in ("medicines", "batches", "sales", "sale_items",
+                      "purchases", "suppliers", "customers", "expenses",
+                      "companies", "categories"):
+            self.assertEqual(
+                self.count(f"SELECT COUNT(*) AS n FROM {table}"), 0, table)
+        self.assertEqual(self.count("SELECT COUNT(*) AS n FROM users"),
+                         users_before)
+        c = get_conn()
+        try:
+            self.assertEqual(c.fetchone(
+                "SELECT store_name FROM settings ORDER BY id LIMIT 1"
+            )["store_name"], store_name)
+        finally:
+            c.close()
+
+        # Seed must not re-run (users still exist) and pages load empty.
+        init_db(seed=True)
+        self.assertEqual(
+            self.count("SELECT COUNT(*) AS n FROM medicines"), 0)
+        for path in ("/", "/pos", "/medicines", "/stock", "/reports",
+                     "/settings"):
+            self.assertEqual(client.get(path).status_code, 200, path)
+
+        # Restore a Panadol for the shared-DB POS test that runs later.
+        c = get_conn()
+        try:
+            med = c.insert(
+                "INSERT INTO medicines (name, strength, pack_size, strip_size, "
+                "reorder_level, created_at) VALUES (?,?,?,?,?,?)",
+                ("Panadol Extra", "500mg", 100, 10, 5, now_iso()))
+            c.execute(
+                "INSERT INTO batches (medicine_id, batch_no, expiry_date, "
+                "qty_units, purchase_price, sale_price, created_at) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (med, "PX-RESTORE", d(365), 500, 2.60, 3.50, now_iso()))
+            c.commit()
+        finally:
+            c.close()
+
+    def test_csv_import_tolerant_headers_and_numbers(self):
+        client = app.test_client()
+        self.login(client)
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([h.lower() for h in TEMPLATE_HEADERS])
+        writer.writerow([
+            "CsvMed Gamma", "Medical", "Paracetamol", "500mg", "Tablet",
+            "Csv Company", "Pain Relief", "1234567890123", "A9", 100, 10,
+            50, "CSV-1", "2027-12-31", "1,000", "Rs 2.50", "Rs 3.50"])
+        res = self.upload(client, buf.getvalue().encode(), "meds.csv")
+        self.assertIn(b"Import complete", res.data)
+        self.assertEqual(self.count(
+            "SELECT COUNT(*) AS n FROM medicines WHERE name='CsvMed Gamma'"),
+            1)
+        c = get_conn()
+        try:
+            batch = c.fetchone(
+                "SELECT b.* FROM batches b JOIN medicines m "
+                "ON m.id=b.medicine_id WHERE m.name='CsvMed Gamma'")
+            self.assertEqual(batch["qty_units"], 1000)
+            self.assertEqual(money(batch["purchase_price"]), 2.50)
+            self.assertEqual(money(batch["sale_price"]), 3.50)
+        finally:
+            c.close()
+
+    def test_import_template_download(self):
+        client = app.test_client()
+        self.login(client)
+        self.assertEqual(client.get("/medicines/import").status_code, 200)
+        res = client.get("/medicines/import/template.csv")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn(b"Medicine Name*", res.data)
+        self.assertIn(b"EXAMPLE", res.data)
+
+    def test_invalid_row_imports_nothing(self):
+        client = app.test_client()
+        self.login(client)
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(TEMPLATE_HEADERS)
+        writer.writerow(["UniqueInvalidMed", "Medical", "", "10mg", "Tablet",
+                         "Co", "Cat", "", "A1", 10, 10, 5, "B1",
+                         "2027-01-31", 10, 1, 2])
+        writer.writerow(["BadTypeMed", "Alien", "", "10mg", "Tablet",
+                         "Co", "Cat", "", "A1", 10, 10, 5, "B2",
+                         "2027-01-31", 10, 1, 2])
+        writer.writerow(["NoExpiryMed", "Vet", "", "10%", "Injection",
+                         "Co", "Cat", "", "V1", 1, 1, 5, "B3",
+                         "", 10, 1, 2])
+        res = self.upload(client, buf.getvalue().encode(), "bad.csv")
+        self.assertIn(b"nothing was imported", res.data)
+        self.assertIn(b"Type must be Medical or Vet", res.data)
+        self.assertIn(b"Expiry is required", res.data)
+        for name in ("UniqueInvalidMed", "BadTypeMed", "NoExpiryMed"):
+            self.assertEqual(self.count(
+                "SELECT COUNT(*) AS n FROM medicines WHERE name=?",
+                (name,)), 0, name)
+
+    def test_xlsx_import_example_skip_vet_and_duplicate_merge(self):
+        import openpyxl
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = "Instructions"
+        ws.append(["Fill the Medicines sheet"])
+        ws = wb.create_sheet("Medicines")
+        ws.append(TEMPLATE_HEADERS)
+        ws.append(["EXAMPLE - Skip Me", "Medical", "", "", "Tablet", "GSK",
+                   "Pain Relief", "", "A1", 100, 10, 10, "EX-1",
+                   "2027-06-30", 100, 1, 2])
+        ws.append(["ImportMed Alpha", "Medical", "Paracetamol", "500mg",
+                   "Tablet", "Alpha Pharma", "Pain Relief", "", "A1", 100,
+                   10, 50, "A-1", dt.datetime(2027, 6, 30), 100, 2.80, 3.50])
+        # Same medicine again: reused, stock added as a second batch.
+        ws.append(["ImportMed Alpha", "Medical", "Paracetamol", "500mg",
+                   "Tablet", "Alpha Pharma", "Pain Relief", "", "A1", 100,
+                   10, 50, "A-2", "31/03/2027", 50, 2.90, 3.50])
+        ws.append(["VetMed Beta", "Vet", "Oxytetracycline", "20%",
+                   "Injection", "Beta Vet Co", "Vet Antibiotic", "", "V1",
+                   1, 1, 5, "V-1", "2027-01-31", 20, 450, 550])
+        buf = io.BytesIO()
+        wb.save(buf)
+
+        client = app.test_client()
+        self.login(client)
+        res = self.upload(client, buf.getvalue(), "meds.xlsx")
+        self.assertIn(b"Import complete", res.data)
+        self.assertIn(b"2 medicine(s) added", res.data)
+        self.assertIn(b"1 existing medicine(s) reused", res.data)
+        self.assertIn(b"3 batch(es) added", res.data)
+        self.assertIn(b"1 EXAMPLE row(s) skipped", res.data)
+        self.assertEqual(self.count(
+            "SELECT COUNT(*) AS n FROM medicines "
+            "WHERE name='EXAMPLE - Skip Me'"), 0)
+        self.assertEqual(self.count(
+            "SELECT COUNT(*) AS n FROM medicines "
+            "WHERE name='ImportMed Alpha'"), 1)
+
+        c = get_conn()
+        try:
+            alpha = c.fetchone(
+                "SELECT * FROM medicines WHERE name='ImportMed Alpha'")
+            self.assertEqual(alpha["med_type"], "Medical")
+            batches = c.fetchall(
+                "SELECT * FROM batches WHERE medicine_id=? ORDER BY batch_no",
+                (alpha["id"],))
+            self.assertEqual([b["qty_units"] for b in batches], [100, 50])
+            self.assertEqual(batches[0]["expiry_date"], "2027-06-30")
+            self.assertEqual(batches[1]["expiry_date"], "2027-03-31")
+            vet = c.fetchone(
+                "SELECT m.*, co.name AS company_name FROM medicines m "
+                "LEFT JOIN companies co ON co.id=m.company_id "
+                "WHERE m.name='VetMed Beta'")
+            self.assertEqual(vet["med_type"], "Vet")
+            self.assertEqual(vet["company_name"], "Beta Vet Co")
+        finally:
+            c.close()
+
+        # Type filters on Medicines page and POS search API.
+        page = client.get("/medicines?type=Vet")
+        self.assertIn(b"VetMed Beta", page.data)
+        self.assertNotIn(b"ImportMed Alpha", page.data)
+        api = client.get("/api/medicines/search?q=VetMed&type=Vet").get_json()
+        self.assertEqual(len(api), 1)
+        self.assertEqual(api[0]["type"], "Vet")
+        api = client.get(
+            "/api/medicines/search?q=VetMed&type=Medical").get_json()
+        self.assertEqual(api, [])
 
 
 if __name__ == "__main__":

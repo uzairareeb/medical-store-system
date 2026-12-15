@@ -9,9 +9,19 @@
 
 <div class="pos-grid">
   <div class="card">
-    <div class="field">
-      <label>Search Medicine / Barcode</label>
-      <input id="search" placeholder="Type name, generic, or scan barcode then Enter…" autofocus>
+    <div class="row">
+      <div class="field" style="flex:1">
+        <label>Search Medicine / Barcode</label>
+        <input id="search" placeholder="Type name, generic, or scan barcode then Enter…" autofocus>
+      </div>
+      <div class="field" style="flex:0 0 130px">
+        <label>Type</label>
+        <select id="med-type">
+          <option value="">All Types</option>
+          <option value="Medical">Medical</option>
+          <option value="Vet">Vet</option>
+        </select>
+      </div>
     </div>
     <div class="search-results" id="results"><p class="empty">Loading medicines…</p></div>
   </div>
@@ -53,7 +63,9 @@ const fmt=n=>'Rs '+n.toLocaleString('en-PK',{minimumFractionDigits:2,maximumFrac
 let searchTimer=null;
 
 async function search(q){
-  const res=await fetch('/api/medicines/search?q='+encodeURIComponent(q));
+  const type=$('med-type').value;
+  const res=await fetch('/api/medicines/search?q='+encodeURIComponent(q)
+    +(type?'&type='+encodeURIComponent(type):''));
   const meds=await res.json();
   const box=$('results');
   if(!meds.length){box.innerHTML='<p class="empty">No medicine found.</p>';return;}
@@ -61,7 +73,7 @@ async function search(q){
   meds.forEach(m=>{
     const row=document.createElement('div'); row.className='med-row';
     row.innerHTML=`<div><span class="name">${m.name} ${m.strength||''}</span>
-      <div class="muted">${m.generic||''} · ${m.company||''} · Rack ${m.rack||'-'}</div></div>
+      <div class="muted">${m.type||'Medical'} · ${m.generic||''} · ${m.company||''} · Rack ${m.rack||'-'}</div></div>
       <div style="text-align:right"><b>${fmt(m.sale_price)}</b>/unit
       <div class="muted">${m.stock} units in stock</div></div>`;
     row.onclick=()=>addToCart(m);
@@ -124,6 +136,7 @@ $('search').addEventListener('input',e=>{
   clearTimeout(searchTimer); searchTimer=setTimeout(()=>search(e.target.value.trim()),180);});
 $('search').addEventListener('keydown',e=>{
   if(e.key==='Enter'){e.preventDefault();search(e.target.value.trim());}});
+$('med-type').addEventListener('change',()=>search($('search').value.trim()));
 $('checkout').onclick=async()=>{
   if(!cart.size){showError('Cart is empty.');return;}
   const t=totals();

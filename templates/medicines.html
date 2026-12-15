@@ -3,7 +3,9 @@
 {% block content %}
 <div class="page-head">
   <div><h2>Medicines</h2><p>{{ medicines|length }} medicine(s)</p></div>
-  {% if user.role=='admin' %}<a class="btn" href="{{ url_for('medicine_new') }}">+ Add Medicine</a>{% endif %}
+  {% if user.role=='admin' %}<span>
+    <a class="btn secondary" href="{{ url_for('medicine_import') }}">⬆ Import Excel/CSV</a>
+    <a class="btn" href="{{ url_for('medicine_new') }}">+ Add Medicine</a></span>{% endif %}
 </div>
 <form class="toolbar" method="get">
   <input name="q" value="{{ q }}" placeholder="Search name, generic, barcode…">
@@ -11,6 +13,8 @@
     {% for co in companies %}<option value="{{ co.id }}" {{ 'selected' if company_id==co.id|string }}>{{ co.name }}</option>{% endfor %}</select>
   <select name="category_id"><option value="">All Categories</option>
     {% for ca in categories %}<option value="{{ ca.id }}" {{ 'selected' if category_id==ca.id|string }}>{{ ca.name }}</option>{% endfor %}</select>
+  <select name="type"><option value="">All Types</option>
+    {% for t in med_types %}<option value="{{ t }}" {{ 'selected' if med_type==t }}>{{ t }}</option>{% endfor %}</select>
   <button class="btn secondary" type="submit">Filter</button>
   <a class="btn secondary" href="{{ url_for('medicines') }}">Clear</a>
 </form>
@@ -20,7 +24,9 @@
   <th>Rack</th><th>Pack / Strip</th><th class="num">Stock (units)</th><th></th></tr>
   {% for m in medicines %}
   <tr>
-    <td><b>{{ m.name }}</b> {{ m.strength }}<br><span class="muted">{{ m.dosage_form }}{% if m.barcode %} · {{ m.barcode }}{% endif %}</span></td>
+    <td><b>{{ m.name }}</b> {{ m.strength }}
+      <span class="badge {{ 'near' if m.med_type=='Vet' else 'role' }}">{{ m.med_type or 'Medical' }}</span><br>
+      <span class="muted">{{ m.dosage_form }}{% if m.barcode %} · {{ m.barcode }}{% endif %}</span></td>
     <td>{{ m.generic_name or '—' }}</td><td>{{ m.company_name or '—' }}</td>
     <td>{{ m.category_name or '—' }}</td><td>{{ m.rack or '—' }}</td>
     <td>{{ m.pack_size }} / {{ m.strip_size }}</td>

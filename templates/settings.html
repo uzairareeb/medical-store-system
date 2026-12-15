@@ -38,6 +38,21 @@
       Keep a copy outside the system.</p>
       <a class="btn" href="{{ url_for('backup') }}">⬇ Download JSON Backup</a>
     </div>
+    <div class="card" style="border-color:#e5b4ae">
+      <h3 style="color:var(--red)">⚠ Danger Zone — Clear All Business Data</h3>
+      <p class="muted">This permanently deletes <b>all</b> medicines,
+      batches/stock, sales, returns, purchases, suppliers, customers,
+      expenses, companies and categories — demo data or real data.
+      <b>Users and store settings are kept.</b> This cannot be undone.</p>
+      <p class="muted">First <a href="{{ url_for('backup') }}">download a JSON
+      backup</a>, then type <b>RESET</b> below to confirm.</p>
+      <form method="post" action="{{ url_for('clear_data') }}"
+            onsubmit="return confirm('Delete ALL business data? Users and store settings will be kept. This cannot be undone.')">
+        <div class="field"><label>Type RESET to confirm</label>
+          <input name="confirm_text" placeholder="RESET" autocomplete="off"></div>
+        <button class="btn danger" type="submit">🗑 Clear All Business Data</button>
+      </form>
+    </div>
   </div>
   <div>
     <div class="card"><h3>Users</h3>

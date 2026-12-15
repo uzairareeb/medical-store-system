@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Import Medicines{% endblock %}
+{% block content %}
+<div class="page-head"><div><h2>Import Medicines</h2>
+<p>Upload an Excel (.xlsx) or CSV file in the template format</p></div>
+<a class="btn secondary" href="{{ url_for('medicines') }}">← Medicines</a></div>
+
+{% if errors %}
+<div class="card">
+  <h3>Import failed — nothing was imported</h3>
+  <p class="muted">Fix these rows in your file and upload again. The whole
+  file is checked first, so no partial data was saved.</p>
+  <table><tr><th>Row</th><th>Problem</th></tr>
+    {% for row_no, reason in errors %}
+    <tr><td>{% if row_no %}{{ row_no }}{% else %}—{% endif %}</td>
+        <td>{{ reason }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>Upload File</h3>
+  <form method="post" enctype="multipart/form-data">
+    <div class="field"><label>Excel / CSV File (.xlsx or .csv, max 5 MB)</label>
+      <input type="file" name="file" accept=".xlsx,.csv" required></div>
+    <div class="actions">
+      <button class="btn" type="submit">⬆ Import Medicines</button>
+      <a class="btn secondary" href="{{ url_for('medicine_import_template') }}">⬇ Download template (CSV)</a>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h3>How it works</h3>
+  <ul class="muted" style="line-height:1.7;margin:0;padding-left:18px">
+    <li>Use the template columns. Only <b>Medicine Name</b> is required —
+      fill the rest as available. In Excel, data goes in the
+      <b>Medicines</b> sheet.</li>
+    <li>Rows starting with <b>EXAMPLE</b> are skipped automatically.</li>
+    <li><b>Type</b> is Medical or Vet — both can be in one file, then
+      filter by Type on the Medicines and POS pages.</li>
+    <li><b>Stock Qty</b> is in smallest units (tablets, or bottles/vials).
+      With stock, <b>Expiry</b> is required and a batch is created
+      (Batch No defaults to OPENING). Prices are per smallest unit.</li>
+    <li>New companies and categories are created automatically. A medicine
+      that already exists (same name + strength + company) is reused and
+      its stock is added as a new batch — no duplicates.</li>
+    <li>If any row is invalid, <b>nothing</b> is imported and the problems
+      are listed here with row numbers.</li>
+  </ul>
+  <p class="muted" style="margin-top:12px"><b>Template columns:</b><br>
+  {{ headers|join(' | ') }}</p>
+</div>
+{% endblock %}

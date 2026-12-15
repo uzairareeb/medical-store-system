@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS categories (
 CREATE TABLE IF NOT EXISTS medicines (
   id {ID}, name TEXT NOT NULL, generic_name TEXT DEFAULT '',
   strength TEXT DEFAULT '', dosage_form TEXT DEFAULT 'Tablet',
+  med_type TEXT NOT NULL DEFAULT 'Medical',
   company_id INTEGER, category_id INTEGER, barcode TEXT DEFAULT '',
   rack TEXT DEFAULT '', pack_size INTEGER NOT NULL DEFAULT 1,
   strip_size INTEGER NOT NULL DEFAULT 1,
@@ -188,6 +189,21 @@ TABLES = ["users", "settings", "companies", "categories", "medicines", "batches"
           "customer_payments", "expenses"]
 
 
+def _migrate(conn):
+    """Idempotent column migrations for databases created before a column
+    existed. Safe on both SQLite and Postgres."""
+    if conn.pg:
+        cols = {r["column_name"] for r in conn.fetchall(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name='medicines'")}
+    else:
+        cols = {r["name"] for r in conn.fetchall("PRAGMA table_info(medicines)")}
+    if "med_type" not in cols:
+        conn.execute(
+            "ALTER TABLE medicines ADD COLUMN med_type TEXT NOT NULL "
+            "DEFAULT 'Medical'")
+
+
 def init_db(seed=True):
     conn = get_conn()
     try:
@@ -198,6 +214,7 @@ def init_db(seed=True):
             stmt = stmt.strip()
             if stmt:
                 conn.execute(stmt)
+        _migrate(conn)
         conn.commit()
         if seed:
             from medical.seed import seed_demo

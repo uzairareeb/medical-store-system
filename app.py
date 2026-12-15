@@ -20,6 +20,10 @@ from medical.core import (SaleError, available_qty, create_purchase,
                           now_iso, parse_date, sales_profit, supplier_balance,
                           today, today_iso)
 from medical.db import TABLES, get_conn, init_db
+from medical.importer import (EXAMPLE_ROW, TEMPLATE_HEADERS, apply_import,
+                              clear_business_data, parse_rows, read_upload)
+
+MED_TYPES = ["Medical", "Vet"]
 
 DOSAGE_FORMS = ["Tablet", "Capsule", "Syrup", "Injection", "Cream", "Ointment",
                 "Drops", "Inhaler", "Sachet", "Other"]
@@ -192,6 +196,7 @@ def create_app(seed=True):
         q = (request.args.get("q") or "").strip()
         company_id = request.args.get("company_id") or ""
         category_id = request.args.get("category_id") or ""
+        med_type = request.args.get("type") or ""
         c = conn()
         try:
             rows = c.fetchall(
@@ -209,20 +214,23 @@ def create_app(seed=True):
                     continue
                 if category_id and str(m["category_id"]) != category_id:
                     continue
+                if med_type and (m.get("med_type") or "Medical") != med_type:
+                    continue
                 m["stock_qty"] = available_qty(c, m["id"])
                 result.append(m)
             return render_template(
                 "medicines.html", medicines=result, q=q,
                 companies=c.fetchall("SELECT * FROM companies ORDER BY name"),
                 categories=c.fetchall("SELECT * FROM categories ORDER BY name"),
-                company_id=company_id, category_id=category_id)
+                company_id=company_id, category_id=category_id,
+                med_type=med_type, med_types=MED_TYPES)
         finally:
             c.close()
 
     def _medicine_form_data(c):
         return {"companies": c.fetchall("SELECT * FROM companies ORDER BY name"),
                 "categories": c.fetchall("SELECT * FROM categories ORDER BY name"),
-                "forms": DOSAGE_FORMS}
+                "forms": DOSAGE_FORMS, "med_types": MED_TYPES}
 
     def _save_medicine(c, med_id=None):
         name = (request.form.get("name") or "").strip()
@@ -234,9 +242,12 @@ def create_app(seed=True):
             raise ValueError("Pack size and strip size must be at least 1.")
         if strip > pack and pack != 1:
             raise ValueError("Strip size cannot be larger than pack size.")
+        med_type = request.form.get("med_type") or "Medical"
+        if med_type not in MED_TYPES:
+            raise ValueError("Type must be Medical or Vet.")
         vals = (name, (request.form.get("generic_name") or "").strip(),
                 (request.form.get("strength") or "").strip(),
-                request.form.get("dosage_form") or "Tablet",
+                request.form.get("dosage_form") or "Tablet", med_type,
                 form_int("company_id") or None, form_int("category_id") or None,
                 (request.form.get("barcode") or "").strip(),
                 (request.form.get("rack") or "").strip(), pack, strip,
@@ -244,14 +255,16 @@ def create_app(seed=True):
         if med_id:
             c.execute(
                 "UPDATE medicines SET name=?, generic_name=?, strength=?, "
-                "dosage_form=?, company_id=?, category_id=?, barcode=?, rack=?, "
-                "pack_size=?, strip_size=?, reorder_level=? WHERE id=?",
+                "dosage_form=?, med_type=?, company_id=?, category_id=?, "
+                "barcode=?, rack=?, pack_size=?, strip_size=?, "
+                "reorder_level=? WHERE id=?",
                 vals + (med_id,))
             return med_id
         return c.insert(
             "INSERT INTO medicines (name, generic_name, strength, dosage_form, "
-            "company_id, category_id, barcode, rack, pack_size, strip_size, "
-            "reorder_level, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            "med_type, company_id, category_id, barcode, rack, pack_size, "
+            "strip_size, reorder_level, created_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             vals + (now_iso(),))
 
     @app.route("/medicines/new", methods=["GET", "POST"])
@@ -306,6 +319,60 @@ def create_app(seed=True):
         finally:
             c.close()
         return redirect(url_for("medicines"))
+
+    @app.route("/medicines/import", methods=["GET", "POST"])
+    @admin_required
+    def medicine_import():
+        errors, summary, skipped = [], None, 0
+        if request.method == "POST":
+            upload = request.files.get("file")
+            if not upload or not upload.filename:
+                errors = [(0, "Please choose an .xlsx or .csv file.")]
+            else:
+                try:
+                    rows = read_upload(upload.filename, upload.read())
+                    records, errors, skipped = parse_rows(rows)
+                except ValueError as e:
+                    records, errors = [], [(0, str(e))]
+                if not errors:
+                    c = conn()
+                    try:
+                        summary = apply_import(c, records)
+                        c.commit()
+                    except Exception:
+                        c.rollback()
+                        raise
+                    finally:
+                        c.close()
+                    flash(
+                        "Import complete: {medicines_added} medicine(s) added, "
+                        "{medicines_reused} existing medicine(s) reused, "
+                        "{batches_added} batch(es) added"
+                        "{merged}, {units_added} units of stock added"
+                        "{skip}.".format(
+                            merged=(f", {summary['batches_merged']} batch(es) "
+                                    "merged into existing stock"
+                                    if summary["batches_merged"] else ""),
+                            skip=(f", {skipped} EXAMPLE row(s) skipped"
+                                  if skipped else ""),
+                            **summary), "success")
+                    return redirect(url_for("medicines"))
+                flash("Import failed — nothing was imported. Fix the rows "
+                      "below and upload again.", "error")
+        return render_template("medicine_import.html", errors=errors,
+                               headers=TEMPLATE_HEADERS)
+
+    @app.route("/medicines/import/template.csv")
+    @admin_required
+    def medicine_import_template():
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow(TEMPLATE_HEADERS)
+        writer.writerow(EXAMPLE_ROW)
+        return Response(
+            "﻿" + buf.getvalue(), mimetype="text/csv",
+            headers={"Content-Disposition":
+                     "attachment; filename=medicines-import-template.csv"})
 
     @app.route("/masters", methods=["GET", "POST"])
     @admin_required
@@ -686,6 +753,7 @@ def create_app(seed=True):
     @login_required
     def api_medicine_search():
         q = (request.args.get("q") or "").strip()
+        med_type = request.args.get("type") or ""
         c = conn()
         try:
             rows = c.fetchall(
@@ -694,6 +762,8 @@ def create_app(seed=True):
                 "ORDER BY m.name")
             out = []
             for m in rows:
+                if med_type and (m.get("med_type") or "Medical") != med_type:
+                    continue
                 hay = " ".join(str(m.get(k) or "") for k in
                                ("name", "generic_name", "barcode", "strength")).lower()
                 if q and q.lower() not in hay:
@@ -706,6 +776,7 @@ def create_app(seed=True):
                 out.append({
                     "id": m["id"], "name": m["name"], "generic": m["generic_name"],
                     "strength": m["strength"], "form": m["dosage_form"],
+                    "type": m.get("med_type") or "Medical",
                     "company": m["company_name"], "barcode": m["barcode"],
                     "rack": m["rack"], "pack_size": m["pack_size"],
                     "strip_size": m["strip_size"], "stock": qty,
@@ -971,10 +1042,11 @@ def create_app(seed=True):
                 "WHERE m.active=1 ORDER BY m.name")
             return _csv_response(
                 "medicines.csv",
-                ["Name", "Generic", "Strength", "Form", "Company", "Category",
-                 "Barcode", "Rack", "Pack Size", "Strip Size", "Reorder Level",
-                 "Stock (units)"],
-                [[r["name"], r["generic_name"], r["strength"], r["dosage_form"],
+                ["Name", "Type", "Generic", "Strength", "Form", "Company",
+                 "Category", "Barcode", "Rack", "Pack Size", "Strip Size",
+                 "Reorder Level", "Stock (units)"],
+                [[r["name"], r.get("med_type") or "Medical", r["generic_name"],
+                  r["strength"], r["dosage_form"],
                   r["company_name"], r["category_name"], r["barcode"], r["rack"],
                   r["pack_size"], r["strip_size"], r["reorder_level"],
                   available_qty(c, r["id"])] for r in rows])
@@ -1131,6 +1203,31 @@ def create_app(seed=True):
                                  "FROM users ORDER BY id"))
         finally:
             c.close()
+
+    @app.route("/settings/clear-data", methods=["POST"])
+    @admin_required
+    def clear_data():
+        if (request.form.get("confirm_text") or "").strip() != "RESET":
+            flash("Nothing was deleted. Type RESET exactly to confirm "
+                  "clearing all business data.", "error")
+            return redirect(url_for("settings_page"))
+        c = conn()
+        try:
+            counts = clear_business_data(c)
+            c.commit()
+        except Exception:
+            c.rollback()
+            raise
+        finally:
+            c.close()
+        flash(
+            "All business data cleared: {} medicine(s), {} sale(s), "
+            "{} purchase(s), {} customer(s), {} supplier(s) and {} "
+            "expense(s) deleted. Users and store settings were kept.".format(
+                counts["medicines"], counts["sales"], counts["purchases"],
+                counts["customers"], counts["suppliers"], counts["expenses"]),
+            "success")
+        return redirect(url_for("dashboard"))
 
     return app
 

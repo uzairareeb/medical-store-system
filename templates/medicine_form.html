@@ -14,7 +14,14 @@
       <input name="strength" value="{{ med.strength if med else '' }}" placeholder="e.g. 500mg"></div>
     <div class="field"><label>Dosage Form</label>
       <select name="dosage_form">
+        {% if med and med.dosage_form and med.dosage_form not in forms %}
+        <option selected>{{ med.dosage_form }}</option>{% endif %}
         {% for f in forms %}<option {{ 'selected' if med and med.dosage_form==f }}>{{ f }}</option>{% endfor %}
+      </select></div>
+    <div class="field"><label>Type</label>
+      <select name="med_type">
+        {% for t in med_types %}<option value="{{ t }}"
+          {{ 'selected' if med and (med.med_type or 'Medical')==t }}>{{ t }}</option>{% endfor %}
       </select></div>
     <div class="field"><label>Company</label>
       <select name="company_id"><option value="">— Select —</option>

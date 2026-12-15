@@ -39,11 +39,11 @@ Seeded: 15 Pakistani medicines (Panadol Extra, Brufen, Augmentin, Flagyl,
 Risek, Arinac, Calpol, Disprin, Hydryllin, Surbex-Z, …) with batches
 including one expired, one expiring within 30 days, one within 90 days and
 one low-stock; 3 suppliers, 4 customers (one with udhaar), demo purchases,
-recent sales and expenses. **All seeded data is demo data** — delete/replace
-it before real use. To start completely fresh, delete `medical-store.db`
-(or use a fresh Neon database) and restart; set `MEDICAL_SEED=0` to skip
-demo seeding (note: then no users exist — seed once, change passwords,
-then clear demo records from the UI).
+recent sales and expenses. **All seeded data is demo data** — clear it
+before real use with **Settings → Danger Zone → Clear All Business Data**
+(see below), then import the real medicines. Set `MEDICAL_SEED=0` to skip
+demo seeding on a brand-new database (note: then no users exist — seed
+once, change passwords, then clear demo data from Settings).
 
 ## Key rules built in
 
@@ -59,17 +59,54 @@ then clear demo records from the UI).
 - Profit = net sales − cost of medicines (batch purchase price) − returns;
   reports also deduct expenses for net profit.
 
+## Import medicines (Excel / CSV, Admin only)
+
+**Medicines → Import Excel/CSV** (`/medicines/import`). Upload `.xlsx`
+(data in the **Medicines** sheet) or `.csv` in the template format —
+**Download template (CSV)** on that page gives the exact columns:
+Medicine Name*, Type (Medical/Vet), Generic Name, Strength, Form, Company,
+Category, Barcode, Rack, Pack Size, Strip Size, Reorder Level, Batch No,
+Expiry, Stock Qty, Purchase Price, Sale Price.
+
+- Only **Medicine Name** is required. Rows starting with **EXAMPLE** are
+  skipped. Header matching is tolerant (case/spacing).
+- **Type** Medical/Vet is stored per medicine and can be filtered on the
+  Medicines page and at POS. Existing medicines default to Medical
+  (automatic DB migration on startup).
+- Stock Qty is in smallest units; with stock, Expiry is required
+  (`YYYY-MM-DD` or `DD/MM/YYYY`) and a batch is created (Batch No defaults
+  to `OPENING`). Prices are per smallest unit; commas/`Rs` are tolerated.
+- New companies/categories are created automatically. A medicine that
+  already exists (same name + strength + company) is reused and its stock
+  added as a batch — no duplicates.
+- **All-or-nothing:** every row is validated first; if any row is invalid,
+  nothing is imported and the page lists row numbers + reasons.
+  Max file size 5 MB / 5,000 rows.
+
+## Clear all business data (Admin only)
+
+**Settings → Danger Zone — Clear All Business Data.** Permanently deletes
+medicines, batches/stock, sales, returns, purchases, suppliers, customers,
+expenses, companies and categories (demo or real). **Users and store
+settings are kept**, so the demo seed never re-runs. Requires typing
+`RESET` to confirm — download the JSON backup first. Intended flow for
+going live: backup → clear demo data → import real medicines.
+
 ## Tests
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-12 tests: FEFO order, expired blocked, insufficient stock blocked,
+18 tests: FEFO order, expired blocked, insufficient stock blocked,
 walk-in udhaar rejected vs customer udhaar recorded, strip/pack conversion
 + % discount, purchase stock + supplier balance, return restock + balance
 adjustment, return-over-sold blocked, profit calculation, cashier blocked
-from admin routes, admin dashboard + POS checkout + receipt, login required.
+from admin routes, admin dashboard + POS checkout + receipt, login required,
+xlsx import (EXAMPLE skip, Vet type, duplicate-medicine batch merge), CSV
+import (tolerant headers/numbers), invalid row imports nothing, template
+download, cashier blocked from import/clear, clear-data wrong-confirm vs
+RESET (keeps users/settings, seed does not re-run, pages load empty).
 
 ## Deploy (GitHub → Vercel → Neon)
 
