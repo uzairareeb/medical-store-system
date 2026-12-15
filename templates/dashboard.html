@@ -33,35 +33,35 @@
   </div>
 </section>
 
-<div class="grid stats" style="margin-bottom:15px">
-  <div class="stat"><div class="label">Today's Sale</div>
+<div class="grid stats dash-stats" style="margin-bottom:15px">
+  <div class="stat stat-sale"><div class="label">Today's Sale</div>
     <div class="value">{{ rs(today_stats.net_sales) }}</div>
     <div class="sub">{{ today_stats.invoices }} invoice(s)</div></div>
-  <div class="stat"><div class="label">Today's Profit</div>
+  <div class="stat stat-profit"><div class="label">Today's Profit</div>
     <div class="value">{{ rs(today_stats.profit) }}</div>
     <div class="sub">after cost of medicines</div></div>
-  <div class="stat"><div class="label">This Month Sale</div>
+  <div class="stat stat-month"><div class="label">This Month Sale</div>
     <div class="value">{{ rs(month_stats.net_sales) }}</div>
     <div class="sub">Profit {{ rs(month_stats.profit) }}</div></div>
-  <div class="stat"><div class="label">Stock Value</div>
+  <div class="stat stat-stock"><div class="label">Stock Value</div>
     <div class="value">{{ rs(stock_value) }}</div>
     <div class="sub">at purchase price</div></div>
-  <div class="stat {{ 'warn' if low_stock else '' }}"><div class="label">Low Stock</div>
+  <div class="stat stat-low {{ 'warn' if low_stock else '' }}"><div class="label">Low Stock</div>
     <div class="value">{{ low_stock|length }}</div>
     <div class="sub">medicine(s) at/below reorder level</div></div>
-  <div class="stat {{ 'alert' if expired_count else '' }}"><div class="label">Expired Batches</div>
+  <div class="stat stat-expired {{ 'alert' if expired_count else '' }}"><div class="label">Expired Batches</div>
     <div class="value">{{ expired_count }}</div>
     <div class="sub">{{ exp30_count }} expiring in 30 days · {{ near_count }} in {{ near_days }} days</div></div>
-  <div class="stat"><div class="label">Customer Udhaar</div>
+  <div class="stat stat-udhaar"><div class="label">Customer Udhaar</div>
     <div class="value">{{ rs(receivables) }}</div>
     <div class="sub">total receivable</div></div>
-  <div class="stat"><div class="label">Supplier Payable</div>
+  <div class="stat stat-payable"><div class="label">Supplier Payable</div>
     <div class="value">{{ rs(payables) }}</div>
     <div class="sub">total payable</div></div>
 </div>
 
-<div class="grid two">
-  <div class="card">
+<div class="grid two dash-panels">
+  <div class="card dash-panel dash-panel-chart">
     <h3>Sales — Last 7 Days</h3>
     <div class="chart">
       {% for d in chart %}
@@ -73,7 +73,7 @@
       {% endfor %}
     </div>
   </div>
-  <div class="card">
+  <div class="card dash-panel dash-panel-alerts">
     <h3>Low Stock Alerts</h3>
     {% if low_stock %}
     <table><tr><th>Medicine</th><th class="num">Stock</th><th class="num">Reorder</th></tr>
@@ -87,7 +87,7 @@
   </div>
 </div>
 
-<div class="card">
+<div class="card dash-panel dash-panel-recent">
   <h3>Recent Sales</h3>
   {% if recent %}
   <table><tr><th>Invoice</th><th>Date</th><th>Customer</th><th class="num">Total</th>
