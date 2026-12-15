@@ -1,10 +1,37 @@
 {% extends "base.html" %}
 {% block title %}Dashboard{% endblock %}
 {% block content %}
-<div class="page-head">
-  <div><h2>Dashboard</h2><p>{{ fdate(today_iso) }} · {{ settings.store_name }}</p></div>
-  <a class="btn" href="{{ url_for('pos') }}">+ New Sale (POS)</a>
-</div>
+<section class="welcome-banner">
+  <div class="welcome-text">
+    <p class="welcome-eyebrow">Dashboard · {{ fdate(today_iso) }}</p>
+    <h2>Welcome to {{ settings.store_name or 'City Medical Store' }}</h2>
+    {% if settings.address or settings.phone %}
+    <p class="welcome-sub">
+      {% if settings.address %}<span class="welcome-contact">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0z"/><circle cx="12" cy="10" r="3"/></svg>
+        {{ settings.address }}</span>{% endif %}
+      {% if settings.phone %}<span class="welcome-contact">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.08 4.18 2 2 0 0 1 4.06 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+        {{ settings.phone }}</span>{% endif %}
+    </p>
+    {% endif %}
+    <div class="welcome-actions">
+      <a class="btn welcome-btn-primary" href="{{ url_for('pos') }}">+ New Sale (POS)</a>
+      {% if user and user.role == 'admin' %}
+      <a class="btn welcome-btn-ghost" href="{{ url_for('medicine_new') }}">Add Medicine</a>
+      <a class="btn welcome-btn-ghost" href="{{ url_for('reports') }}">Reports</a>
+      {% else %}
+      <a class="btn welcome-btn-ghost" href="{{ url_for('sales') }}">Sales</a>
+      <a class="btn welcome-btn-ghost" href="{{ url_for('customers') }}">Customers</a>
+      {% endif %}
+    </div>
+  </div>
+  <div class="welcome-mark" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3z" fill="currentColor"/>
+    </svg>
+  </div>
+</section>
 
 <div class="grid stats" style="margin-bottom:15px">
   <div class="stat"><div class="label">Today's Sale</div>
