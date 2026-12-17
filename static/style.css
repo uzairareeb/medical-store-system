@@ -230,3 +230,37 @@ label .lucide{vertical-align:-2px;color:var(--teal)}
 .login-mark .lucide,.login-contact-icon .lucide,.login-feature-icon .lucide{vertical-align:0}
 .welcome-mark .lucide{vertical-align:0}
 @media print{.lucide{display:none}}
+
+/* ---- Full-screen welcome splash (after login, once per session) ----
+   .splash also carries .login-brand so login-bg.css supplies the animals
+   background + navy/teal overlay; rules below override its panel layout. */
+.splash-body{background:#07263f}
+.splash{display:grid;place-items:center;min-height:100vh;min-height:100dvh;width:100%;padding:clamp(18px,4vw,48px)}
+.splash-card{position:relative;z-index:1;width:100%;max-width:780px;text-align:center;color:#eaf4f9;padding:clamp(38px,6vw,62px) clamp(24px,6vw,64px) clamp(34px,5vw,52px);border-radius:26px;background:linear-gradient(165deg,rgba(255,255,255,.14),rgba(4,30,50,.46) 55%,rgba(4,30,50,.58));border:1px solid rgba(255,255,255,.26);border-top:5px solid var(--teal2);backdrop-filter:blur(10px) saturate(1.15);-webkit-backdrop-filter:blur(10px) saturate(1.15);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),inset 0 -6px 0 rgba(2,20,36,.28),0 8px 0 rgba(4,34,52,.42),0 44px 80px -28px rgba(0,0,0,.68);animation:splash-rise .55s ease-out both}
+.splash-mark{width:78px;height:78px;margin:0 auto 24px;border-radius:22px;display:flex;align-items:center;justify-content:center;color:#fff;background:linear-gradient(150deg,rgba(255,255,255,.28),rgba(255,255,255,.08) 55%,rgba(18,161,158,.30));border:1.5px solid rgba(255,255,255,.44);box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -6px 12px rgba(4,40,50,.28),0 6px 0 rgba(4,34,52,.45),0 24px 40px -14px rgba(0,0,0,.55)}
+.splash-mark .lucide{vertical-align:0}
+.splash-eyebrow{margin:0 0 14px;font-size:12.5px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:#7fe3df;text-shadow:0 2px 12px rgba(2,18,34,.7)}
+.splash-card h1{margin:0;font-size:clamp(32px,5.6vw,56px);line-height:1.14;font-weight:800;color:#fff;letter-spacing:-.01em;text-shadow:0 2px 0 rgba(4,30,50,.35),0 8px 26px rgba(2,18,34,.8)}
+.splash-contact{margin-top:26px;display:flex;flex-wrap:wrap;justify-content:center;gap:12px 26px;font-size:15.5px;font-weight:600;color:#eef6fb;text-shadow:0 2px 14px rgba(2,18,34,.65)}
+.splash-contact-item{display:inline-flex;align-items:center;gap:10px}
+.splash-contact-icon{flex:0 0 34px;width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;color:#7fe3df;background:linear-gradient(150deg,rgba(255,255,255,.20),rgba(4,30,50,.45));border:1px solid rgba(255,255,255,.34);box-shadow:inset 0 1px 0 rgba(255,255,255,.4),0 4px 0 rgba(4,34,52,.4),0 14px 26px -10px rgba(0,0,0,.5)}
+.splash-contact-icon .lucide{vertical-align:0}
+.splash-card form{margin-top:36px}
+.splash-open-btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-width:min(300px,100%);padding:17px 38px;border:1px solid #0a6a69;border-radius:15px;font-size:18px;font-weight:700;color:#fff;cursor:pointer;background:linear-gradient(180deg,#17b3ae 0%,var(--teal2) 45%,var(--teal) 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -3px 0 rgba(4,60,59,.35),0 7px 0 #0a5f5e,0 28px 44px -14px rgba(14,124,123,.7);transition:transform .13s,box-shadow .13s,background .13s}
+.splash-open-btn .lucide{vertical-align:0}
+.splash-open-btn:hover{background:linear-gradient(180deg,#1ac0ba 0%,#14aba7 45%,#0f8a88 100%);transform:translateY(-2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -3px 0 rgba(4,60,59,.35),0 9px 0 #0a5f5e,0 34px 50px -14px rgba(14,124,123,.75)}
+.splash-open-btn:active{transform:translateY(5px);box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -2px 0 rgba(4,60,59,.35),0 2px 0 #0a5f5e,0 14px 24px -12px rgba(14,124,123,.6)}
+.splash-open-btn:focus-visible{outline:3px solid rgba(127,227,223,.85);outline-offset:3px}
+.splash-signed-in{margin:24px 0 0;font-size:13.5px;color:rgba(220,235,245,.78);text-shadow:0 2px 10px rgba(2,18,34,.8)}
+.splash-signed-in b{color:#fff}
+@keyframes splash-rise{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:560px){
+  .splash{padding:16px}
+  .splash-card{padding:34px 20px 30px;border-radius:21px}
+  .splash-mark{width:62px;height:62px;border-radius:18px;margin-bottom:18px}
+  .splash-card h1{font-size:31px}
+  .splash-contact{margin-top:20px;font-size:14px;gap:10px 18px}
+  .splash-card form{margin-top:28px}
+  .splash-open-btn{width:100%;max-width:330px;padding:16px 24px;font-size:17px}
+}
+@media(prefers-reduced-motion:reduce){.splash-card{animation:none}.splash-open-btn{transition:none}.splash-open-btn:hover{transform:none}}

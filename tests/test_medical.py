@@ -651,3 +651,86 @@ class TestPurchaseEditDelete(Base):
         self.assertEqual(self.batch_of(med)["qty_units"], 0)
         self.assertIsNone(self.c.fetchone(
             "SELECT id FROM purchases WHERE id=?", (pid,)))
+
+
+
+class TestWelcomeSplash(unittest.TestCase):
+    def login(self, client, username="admin", password="admin123", **kw):
+        return client.post("/login", data={"username": username,
+                                           "password": password}, **kw)
+
+    def store_name(self):
+        c = get_conn()
+        try:
+            return c.fetchone(
+                "SELECT store_name FROM settings ORDER BY id LIMIT 1"
+            )["store_name"]
+        finally:
+            c.close()
+
+    def test_admin_login_lands_on_welcome_then_dashboard(self):
+        client = app.test_client()
+        res = self.login(client)
+        self.assertEqual(res.status_code, 302)
+        self.assertTrue(res.headers["Location"].endswith("/welcome"),
+                        res.headers["Location"])
+        splash = client.get("/welcome")
+        self.assertEqual(splash.status_code, 200)
+        self.assertIn(b"Welcome to " + self.store_name().encode(), splash.data)
+        self.assertIn(b"Open Software", splash.data)
+        res = client.post("/welcome/enter")
+        self.assertEqual(res.status_code, 302)
+        self.assertTrue(res.headers["Location"].endswith("/"),
+                        res.headers["Location"])
+        self.assertEqual(client.get("/").status_code, 200)
+        # Once per login: splash does not show again in this session.
+        res = client.get("/welcome")
+        self.assertEqual(res.status_code, 302)
+        self.assertTrue(res.headers["Location"].endswith("/"),
+                        res.headers["Location"])
+        # Logout + login again shows it again.
+        client.get("/logout")
+        res = self.login(client)
+        self.assertTrue(res.headers["Location"].endswith("/welcome"),
+                        res.headers["Location"])
+
+    def test_cashier_login_lands_on_welcome(self):
+        client = app.test_client()
+        res = self.login(client, "cashier", "cashier123")
+        self.assertEqual(res.status_code, 302)
+        self.assertTrue(res.headers["Location"].endswith("/welcome"),
+                        res.headers["Location"])
+        splash = client.get("/welcome")
+        self.assertEqual(splash.status_code, 200)
+        self.assertIn(b"Open Software", splash.data)
+        client.post("/welcome/enter")
+        self.assertEqual(client.get("/").status_code, 200)
+
+    def test_welcome_requires_login(self):
+        client = app.test_client()
+        res = client.get("/welcome")
+        self.assertEqual(res.status_code, 302)
+        self.assertIn("/login", res.headers["Location"])
+        res = client.post("/welcome/enter")
+        self.assertEqual(res.status_code, 302)
+        self.assertIn("/login", res.headers["Location"])
+
+    def test_wrong_password_does_not_reach_welcome(self):
+        client = app.test_client()
+        res = self.login(client, "admin", "wrong-password")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn(b"Invalid username or password", res.data)
+        res = client.get("/welcome")
+        self.assertEqual(res.status_code, 302)
+        self.assertIn("/login", res.headers["Location"])
+
+    def test_deep_link_next_honoured_after_splash(self):
+        client = app.test_client()
+        res = client.post("/login?next=/pos",
+                          data={"username": "admin", "password": "admin123"})
+        self.assertTrue(res.headers["Location"].endswith("/welcome"),
+                        res.headers["Location"])
+        res = client.post("/welcome/enter")
+        self.assertTrue(res.headers["Location"].endswith("/pos"),
+                        res.headers["Location"])
+        self.assertEqual(client.get("/pos").status_code, 200)

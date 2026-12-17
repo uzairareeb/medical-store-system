@@ -107,6 +107,8 @@ def create_app(seed=True):
     @app.route("/login", methods=["GET", "POST"])
     def login():
         if session.get("user_id"):
+            if not session.get("welcome_seen"):
+                return redirect(url_for("welcome"))
             return redirect(url_for("dashboard"))
         if request.method == "POST":
             username = (request.form.get("username") or "").strip()
@@ -121,10 +123,31 @@ def create_app(seed=True):
                 session.clear()
                 session.update(user_id=user["id"], username=user["username"],
                                role=user["role"])
+                # Full-screen welcome splash first, once per login. A safe
+                # deep-link "next" is honoured after the splash button.
                 nxt = request.args.get("next") or ""
-                return redirect(nxt if nxt.startswith("/") else url_for("dashboard"))
+                if (nxt.startswith("/") and not nxt.startswith("//")
+                        and nxt not in ("/login", "/welcome")):
+                    session["welcome_next"] = nxt
+                return redirect(url_for("welcome"))
             flash("Invalid username or password.", "error")
         return render_template("login.html")
+
+    @app.route("/welcome")
+    @login_required
+    def welcome():
+        if session.get("welcome_seen"):
+            return redirect(url_for("dashboard"))
+        return render_template("welcome.html")
+
+    @app.route("/welcome/enter", methods=["POST"])
+    @login_required
+    def welcome_enter():
+        session["welcome_seen"] = True
+        nxt = session.pop("welcome_next", "")
+        if nxt.startswith("/") and not nxt.startswith("//"):
+            return redirect(nxt)
+        return redirect(url_for("dashboard"))
 
     @app.route("/logout")
     def logout():

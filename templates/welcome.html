@@ -1,0 +1,48 @@
+{% from "_icons.html" import icon, icon_sprite %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome · {{ settings.store_name or 'Medical Store' }}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='login-bg.css') }}">
+</head>
+<body class="splash-body">
+{{ icon_sprite() }}
+<!-- login-brand class reuses the animals background from login-bg.css -->
+<main class="splash login-brand" aria-label="Welcome">
+  <section class="splash-card">
+    <div class="splash-mark" aria-hidden="true">{{ icon('cross', 38) }}</div>
+    <p class="splash-eyebrow">Medical Store Management System</p>
+    <h1>Welcome to {{ settings.store_name or 'Medical Store' }}</h1>
+
+    {% if settings.address or settings.phone %}
+    <div class="splash-contact">
+      {% if settings.address %}
+      <span class="splash-contact-item">
+        <span class="splash-contact-icon" aria-hidden="true">{{ icon('map-pin', 17) }}</span>
+        <span>{{ settings.address }}</span>
+      </span>
+      {% endif %}
+      {% if settings.phone %}
+      <span class="splash-contact-item">
+        <span class="splash-contact-icon" aria-hidden="true">{{ icon('phone', 17) }}</span>
+        <span>{{ settings.phone }}</span>
+      </span>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <form method="post" action="{{ url_for('welcome_enter') }}">
+      <button class="splash-open-btn" type="submit" autofocus>
+        {{ icon('arrow-right', 21) }} Open Software
+      </button>
+    </form>
+
+    {% if user %}
+    <p class="splash-signed-in">Signed in as <b>{{ user.username }}</b></p>
+    {% endif %}
+  </section>
+</main>
+</body>
+</html>
