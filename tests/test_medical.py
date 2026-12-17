@@ -10,10 +10,11 @@ os.environ["MEDICAL_DB"] = os.path.join(_tmp, "test.db")
 os.environ.pop("DATABASE_URL", None)
 
 from app import create_app  # noqa: E402
-from medical.core import (SaleError, create_purchase, create_return,  # noqa: E402
-                          create_sale, customer_balance, delete_purchase,
-                          money, now_iso, update_purchase,
-                          sales_profit, supplier_balance, today)
+from medical.core import (SaleError, company_stock_stats, create_purchase,  # noqa: E402
+                          create_return, create_sale, customer_balance,
+                          customer_ledger, delete_purchase, money, now_iso,
+                          update_purchase, sales_profit, supplier_balance,
+                          supplier_ledger, today)
 from medical.db import get_conn, init_db  # noqa: E402
 from medical.importer import TEMPLATE_HEADERS  # noqa: E402
 
@@ -734,3 +735,156 @@ class TestWelcomeSplash(unittest.TestCase):
         self.assertTrue(res.headers["Location"].endswith("/pos"),
                         res.headers["Location"])
         self.assertEqual(client.get("/pos").status_code, 200)
+
+
+class TestLedgers(Base):
+    def login(self, client, username="admin", password="admin123"):
+        return client.post("/login", data={"username": username,
+                                           "password": password})
+
+    def test_supplier_ledger_gross_totals_and_running_baqi(self):
+        med = self.medicine("Ledger Supplier Med")
+        sup = self.c.insert(
+            "INSERT INTO suppliers (name, opening_balance, created_at) VALUES (?,?,?)",
+            ("Ledger Supplier Co", 1000, now_iso()))
+        create_purchase(self.c, sup, d(-2), [{
+            "medicine_id": med, "batch_no": "LS1", "expiry_date": d(365),
+            "qty_units": 100, "purchase_price": 5, "sale_price": 8}], paid=200)
+        create_purchase(self.c, sup, d(-1), [{
+            "medicine_id": med, "batch_no": "LS2", "expiry_date": d(365),
+            "qty_units": 50, "purchase_price": 4, "sale_price": 8}], paid=200)
+        self.c.execute(
+            "INSERT INTO supplier_payments (supplier_id, payment_date, amount, "
+            "notes, created_at) VALUES (?,?,?,?,?)",
+            (sup, d(0), 300, "Cash", now_iso()))
+        self.c.commit()
+        ledger = supplier_ledger(self.c, sup)
+        s = ledger["summary"]
+        self.assertEqual(s["total_purchased"], 700.00)
+        self.assertEqual(s["paid_at_purchase"], 400.00)
+        self.assertEqual(s["payments"], 300.00)
+        self.assertEqual(s["total_paid"], 700.00)
+        self.assertEqual(s["balance"], 1000.00)  # opening 1000 + 700 - 700
+        self.assertEqual(s["balance"], supplier_balance(self.c, sup))
+        entries = ledger["entries"]
+        self.assertEqual(entries[0]["label"], "Opening balance")
+        self.assertEqual((entries[1]["debit"], entries[1]["credit"]),
+                         (500.00, 200.00))  # gross, not just due
+        self.assertEqual([e["running"] for e in entries],
+                         [1000.00, 1300.00, 1300.00, 1000.00])
+        self.assertEqual(entries[-1]["running"], s["balance"])
+
+    def test_customer_ledger_cash_udhaar_and_running_baqi(self):
+        med = self.medicine("Ledger Customer Med")
+        self.batch(med, "LC1", 200, 50, 10, 20)
+        cust = self.c.insert(
+            "INSERT INTO customers (name, opening_balance, created_at) VALUES (?,?,?)",
+            ("Ledger Customer", 100, now_iso()))
+        sale1 = create_sale(self.c, [{"medicine_id": med, "qty": 5, "unit": "unit"}],
+                            customer_id=cust, paid=40, sale_date=d(-2))  # 100/60 due
+        create_sale(self.c, [{"medicine_id": med, "qty": 5, "unit": "unit"}],
+                    customer_id=cust, paid=100, sale_date=d(-1))  # full cash
+        item = self.c.fetchone("SELECT id FROM sale_items WHERE sale_id=?",
+                               (sale1,))
+        create_return(self.c, sale1,
+                      [{"sale_item_id": item["id"], "qty_units": 1}],
+                      return_date=d(0))  # Rs 20 adjusted against udhaar
+        self.c.execute(
+            "INSERT INTO customer_payments (customer_id, payment_date, amount, "
+            "notes, created_at) VALUES (?,?,?,?,?)",
+            (cust, d(0), 25, "Cash", now_iso()))
+        self.c.commit()
+        ledger = customer_ledger(self.c, cust)
+        s = ledger["summary"]
+        self.assertEqual(s["total_sales"], 200.00)
+        self.assertEqual(s["cash_at_sale"], 140.00)
+        self.assertEqual(s["udhaar_given"], 60.00)
+        self.assertEqual(s["payments"], 25.00)
+        self.assertEqual(s["returns_adjusted"], 20.00)
+        self.assertEqual(s["cash_received"], 165.00)
+        self.assertEqual(s["balance"], 115.00)  # 100 + 200 - 165 - 20
+        self.assertEqual(s["balance"], customer_balance(self.c, cust))
+        sale_entries = [e for e in ledger["entries"] if e["ref_type"] == "sale"]
+        self.assertEqual([(e["debit"], e["credit"]) for e in sale_entries],
+                         [(100.00, 40.00), (100.00, 100.00)])
+        self.assertEqual(ledger["entries"][-1]["running"], s["balance"])
+
+    def test_ledger_pages_lists_and_grand_totals(self):
+        med = self.medicine("Ledger Page Med")
+        sup = self.c.insert(
+            "INSERT INTO suppliers (name, opening_balance, created_at) VALUES (?,?,?)",
+            ("Ledger Page Supplier", 0, now_iso()))
+        create_purchase(self.c, sup, d(0), [{
+            "medicine_id": med, "batch_no": "LP1", "expiry_date": d(365),
+            "qty_units": 37, "purchase_price": 111, "sale_price": 150}], paid=97)
+        cust = self.c.insert(
+            "INSERT INTO customers (name, opening_balance, created_at) VALUES (?,?,?)",
+            ("Ledger Page Customer", 0, now_iso()))
+        self.c.commit()
+        client = app.test_client()
+        self.login(client)
+        page = client.get(f"/suppliers/{sup}")
+        self.assertEqual(page.status_code, 200)
+        for text in (b"Total Stock Purchased", b"Total Paid", b"Balance Baqi",
+                     b"Rs 4,107.00", b"Rs 4,010.00", b"Print Ledger",
+                     b"Debit"):
+            self.assertIn(text, page.data)
+        lst = client.get("/suppliers")
+        self.assertIn(b"Grand Total", lst.data)
+        self.assertIn(b"Ledger Page Supplier", lst.data)
+        self.assertIn(b"Rs 4,107.00", lst.data)
+        clst = client.get("/customers")
+        self.assertIn(b"Grand Total", clst.data)
+        self.assertIn(b"Udhaar Baqi", clst.data)
+        cpage = client.get(f"/customers/{cust}")
+        self.assertIn(b"Total Sales", cpage.data)
+        self.assertIn(b"Cash Received", cpage.data)
+        self.assertIn(b"No entries yet", cpage.data)
+        self.assertIn(b"Rs 0.00", cpage.data)
+
+    def test_company_stock_purchased_and_value(self):
+        comp = self.c.insert("INSERT INTO companies (name) VALUES (?)",
+                             ("Ledger Test Company",))
+        med = self.c.insert(
+            "INSERT INTO medicines (name, company_id, pack_size, strip_size, "
+            "reorder_level, created_at) VALUES (?,?,?,?,?,?)",
+            ("Company Ledger Med", comp, 100, 10, 5, now_iso()))
+        sup = self.c.insert(
+            "INSERT INTO suppliers (name, opening_balance, created_at) VALUES (?,?,?)",
+            ("Company Ledger Supplier", 0, now_iso()))
+        create_purchase(self.c, sup, d(0), [{
+            "medicine_id": med, "batch_no": "CL1", "expiry_date": d(365),
+            "qty_units": 40, "purchase_price": 12.5, "sale_price": 20}], paid=500)
+        create_sale(self.c, [{"medicine_id": med, "qty": 10, "unit": "unit"}],
+                    paid=200)
+        self.c.commit()
+        stats = {r["id"]: r for r in company_stock_stats(self.c)}
+        self.assertEqual(stats[comp]["medicines_count"], 1)
+        self.assertEqual(stats[comp]["stock_purchased"], 500.00)  # 40 x 12.5
+        self.assertEqual(stats[comp]["stock_value"], 375.00)  # 30 left x 12.5
+        client = app.test_client()
+        self.login(client)
+        page = client.get("/masters")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Stock Purchased", page.data)
+        self.assertIn(b"Ledger Test Company", page.data)
+
+    def test_empty_party_ledgers_zero_and_cashier_roles(self):
+        sup = self.c.insert(
+            "INSERT INTO suppliers (name, opening_balance, created_at) VALUES (?,?,?)",
+            ("Empty Ledger Supplier", 0, now_iso()))
+        cust = self.c.insert(
+            "INSERT INTO customers (name, opening_balance, created_at) VALUES (?,?,?)",
+            ("Empty Ledger Customer", 0, now_iso()))
+        self.c.commit()
+        for ledger in (supplier_ledger(self.c, sup),
+                       customer_ledger(self.c, cust)):
+            self.assertEqual(ledger["entries"], [])
+            self.assertEqual(ledger["summary"]["balance"], 0.00)
+        client = app.test_client()
+        self.login(client, "cashier", "cashier123")
+        self.assertEqual(client.get("/suppliers").status_code, 403)
+        self.assertEqual(client.get(f"/suppliers/{sup}").status_code, 403)
+        self.assertEqual(client.get("/masters").status_code, 403)
+        self.assertEqual(client.get("/customers").status_code, 200)
+        self.assertEqual(client.get(f"/customers/{cust}").status_code, 200)

@@ -2,28 +2,67 @@
 {% from "_icons.html" import icon %}
 {% block title %}Companies &amp; Categories{% endblock %}
 {% block content %}
-<div class="page-head"><div><h2>{{ icon('layers', 22) }} Companies &amp; Categories</h2></div></div>
-<div class="grid two">
-  {% for kind, title, items in [('company','Companies',companies),('category','Categories',categories)] %}
+<div class="page-head"><div><h2>{{ icon('layers', 22) }} Companies &amp; Categories</h2>
+<p>Medicine companies with stock purchased value; payment baqi is maintained supplier-wise in the Suppliers ledger.</p></div></div>
+<div class="grid two masters-grid">
   <div class="card">
-    <h3>{{ title }}</h3>
+    <h3>{{ icon('building-2', 17) }} Companies</h3>
     <form method="post" class="toolbar">
-      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="kind" value="company">
       <input type="hidden" name="action" value="add">
-      <input name="name" required placeholder="New {{ kind }} name" style="flex:1">
+      <input name="name" required placeholder="New company name" style="flex:1">
       <button class="btn" type="submit">{{ icon('plus', 16) }} Add</button>
     </form>
-    {% if items %}
-    <table>{% for it in items %}
-      <tr><td>{{ it.name }}</td>
+    {% if companies %}
+    <div class="table-wrap">
+    <table><thead><tr><th>Company</th><th class="num">Medicines</th>
+      <th class="num">Stock Purchased</th><th class="num">Stock Value Now</th><th></th></tr></thead>
+      <tbody>
+      {% for it in companies %}
+      <tr><td><b>{{ it.name }}</b></td>
+      <td class="num">{{ it.medicines_count }}</td>
+      <td class="num">{{ rs(it.stock_purchased) }}</td>
+      <td class="num">{{ rs(it.stock_value) }}</td>
       <td class="num"><form method="post" onsubmit="return confirm('Delete {{ it.name }}?')">
-        <input type="hidden" name="kind" value="{{ kind }}">
+        <input type="hidden" name="kind" value="company">
         <input type="hidden" name="action" value="delete">
         <input type="hidden" name="item_id" value="{{ it.id }}">
         <button class="btn small danger" type="submit">{{ icon('trash-2', 15) }} Delete</button></form></td></tr>
-    {% endfor %}</table>
-    {% else %}<p class="empty">None yet.</p>{% endif %}
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><td><b>Total</b></td>
+        <td class="num"><b>{{ companies|sum(attribute='medicines_count') }}</b></td>
+        <td class="num"><b>{{ rs(companies|sum(attribute='stock_purchased')) }}</b></td>
+        <td class="num"><b>{{ rs(companies|sum(attribute='stock_value')) }}</b></td><td></td></tr></tfoot>
+    </table>
+    </div>
+    {% else %}<p class="empty">No companies yet.</p>{% endif %}
   </div>
-  {% endfor %}
+  <div class="card">
+    <h3>{{ icon('layers', 17) }} Categories</h3>
+    <form method="post" class="toolbar">
+      <input type="hidden" name="kind" value="category">
+      <input type="hidden" name="action" value="add">
+      <input name="name" required placeholder="New category name" style="flex:1">
+      <button class="btn" type="submit">{{ icon('plus', 16) }} Add</button>
+    </form>
+    {% if categories %}
+    <div class="table-wrap">
+    <table><thead><tr><th>Category</th><th class="num">Medicines</th><th></th></tr></thead>
+      <tbody>
+      {% for it in categories %}
+      <tr><td>{{ it.name }}</td>
+      <td class="num">{{ it.medicines_count }}</td>
+      <td class="num"><form method="post" onsubmit="return confirm('Delete {{ it.name }}?')">
+        <input type="hidden" name="kind" value="category">
+        <input type="hidden" name="action" value="delete">
+        <input type="hidden" name="item_id" value="{{ it.id }}">
+        <button class="btn small danger" type="submit">{{ icon('trash-2', 15) }} Delete</button></form></td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}<p class="empty">No categories yet.</p>{% endif %}
+  </div>
 </div>
 {% endblock %}

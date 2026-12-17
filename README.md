@@ -109,7 +109,7 @@ going live: backup → clear demo data → import real medicines.
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-31 tests: FEFO order, expired blocked, insufficient stock blocked,
+36 tests: FEFO order, expired blocked, insufficient stock blocked,
 walk-in udhaar rejected vs customer udhaar recorded, strip/pack conversion
 + % discount, purchase stock + supplier balance, return restock + balance
 adjustment, return-over-sold blocked, profit calculation, cashier blocked
@@ -125,7 +125,10 @@ keeps supplier payments, delete blocked when stock sold, purchase
 edit/delete routes + cashier 403, welcome splash after login (admin +
 cashier land on /welcome once per session, Open Software enters dashboard,
 unauthenticated/wrong-password never reach it, deep-link next honoured
-after the splash).
+after the splash), supplier/customer gross ledgers (total purchased/sales,
+paid/cash received, running baqi = balance), ledger list grand totals,
+company stock-purchased/value totals, empty-party ledger zeros + cashier
+blocked from suppliers/masters.
 
 ## Deploy (GitHub → Vercel → Neon)
 

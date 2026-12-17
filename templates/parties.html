@@ -4,7 +4,7 @@
 {% block content %}
 <div class="page-head">
   <div><h2>{{ icon('building-2' if kind=='supplier' else 'hand-coins', 22) }} {{ 'Suppliers' if kind=='supplier' else 'Customers / Udhaar' }}</h2>
-  <p>{{ 'Amount we have to pay' if kind=='supplier' else 'Udhaar amount to receive' }}</p></div>
+  <p>{{ 'Stock purchased, payments and baqi per supplier/company' if kind=='supplier' else 'Sales, cash received and udhaar baqi per customer' }}</p></div>
   <a class="btn" href="{{ url_for(kind + '_new') }}">{{ icon('plus', 16) }} Add {{ kind|title }}</a>
 </div>
 <form class="toolbar" method="get">
@@ -13,15 +13,29 @@
 </form>
 <div class="card">
 {% if parties %}
-<table><tr><th>Name</th><th>Phone</th><th>Address</th>
-  <th class="num">{{ 'Payable Balance' if kind=='supplier' else 'Udhaar Balance' }}</th><th></th></tr>
+<div class="table-wrap">
+<table><thead><tr><th>Name</th><th>Phone</th>
+  <th class="num">{{ 'Total Purchased' if kind=='supplier' else 'Total Sales' }}</th>
+  <th class="num">{{ 'Total Paid' if kind=='supplier' else 'Cash Received' }}</th>
+  <th class="num">{{ 'Balance Baqi' if kind=='supplier' else 'Udhaar Baqi' }}</th><th></th></tr></thead>
+  <tbody>
   {% for p in parties %}
-  <tr><td><b>{{ p.name }}</b></td><td>{{ p.phone or '—' }}</td><td>{{ p.address or '—' }}</td>
+  <tr><td><b>{{ p.name }}</b>{% if p.address %}<div class="muted-small">{{ p.address }}</div>{% endif %}</td>
+    <td>{{ p.phone or '—' }}</td>
+    <td class="num">{{ rs(p.total_in) }}</td>
+    <td class="num">{{ rs(p.total_out) }}</td>
     <td class="num"><b>{{ rs(p.balance) }}</b></td>
-    <td style="white-space:nowrap"><a href="{{ url_for(kind + '_detail', party_id=p.id) }}">Ledger</a> ·
-    <a href="{{ url_for(kind + '_edit', party_id=p.id) }}"class="icon-link">{{ icon('pencil', 15) }} Edit</a></td></tr>
+    <td style="white-space:nowrap"><a href="{{ url_for(kind + '_detail', party_id=p.id) }}" class="icon-link">{{ icon('book-open', 15) }} Ledger</a> ·
+    <a href="{{ url_for(kind + '_edit', party_id=p.id) }}" class="icon-link">{{ icon('pencil', 15) }} Edit</a></td></tr>
   {% endfor %}
+  </tbody>
+  <tfoot><tr><td colspan="2"><b>Grand Total</b></td>
+    <td class="num"><b>{{ rs(totals.total_in) }}</b></td>
+    <td class="num"><b>{{ rs(totals.total_out) }}</b></td>
+    <td class="num"><b>{{ rs(totals.balance) }}</b></td><td></td></tr></tfoot>
 </table>
-{% else %}<p class="empty">No {{ kind }}s yet.</p>{% endif %}
+</div>
+<p class="muted-small">Balance Baqi includes opening balances, if any.</p>
+{% else %}<p class="empty">No {{ kind }}s yet. Add the first {{ kind }} to start the ledger.</p>{% endif %}
 </div>
 {% endblock %}

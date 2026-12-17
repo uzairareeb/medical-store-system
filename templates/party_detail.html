@@ -2,37 +2,75 @@
 {% from "_icons.html" import icon %}
 {% block title %}{{ party.name }} — Ledger{% endblock %}
 {% block content %}
+<div class="print-head">
+  <h2>{{ settings.store_name or 'Medical Store' }}</h2>
+  <p>{{ 'Supplier' if kind=='supplier' else 'Customer' }} Ledger — {{ party.name }}{% if party.phone %} · {{ party.phone }}{% endif %} · {{ fdate(today_iso) }}</p>
+</div>
 <div class="page-head">
-  <div><h2>{{ party.name }}</h2>
+  <div><h2>{{ icon('building-2' if kind=='supplier' else 'hand-coins', 22) }} {{ party.name }}</h2>
   <p>{{ party.phone or '' }}{% if party.address %} · {{ party.address }}{% endif %}</p></div>
-  <div>
+  <div class="no-print">
+    <button class="btn secondary" type="button" onclick="window.print()">{{ icon('printer', 16) }} Print Ledger</button>
     <a class="btn secondary" href="{{ url_for(kind + '_edit', party_id=party.id) }}">{{ icon('pencil', 16) }} Edit</a>
     <a class="btn secondary" href="{{ url_for(kind + 's') }}">{{ icon('arrow-left', 15) }} All {{ kind|title }}s</a>
   </div>
 </div>
 
-<div class="grid stats" style="margin-bottom:15px">
-  <div class="stat"><div class="label">{{ 'Payable Balance' if kind=='supplier' else 'Udhaar Balance' }}</div>
-    <div class="value">{{ rs(balance) }}</div></div>
+<div class="grid stats dash-stats ledger-stats">
+  {% if summary.opening %}
+  <div class="stat stat-month"><div class="label"><span class="stat-icon">{{ icon('book-open', 15) }}</span>Opening Balance</div>
+    <div class="value">{{ rs(summary.opening) }}</div>
+    <div class="sub">brought forward</div></div>
+  {% endif %}
+  {% if kind=='supplier' %}
+  <div class="stat stat-stock"><div class="label"><span class="stat-icon">{{ icon('truck', 15) }}</span>Total Stock Purchased</div>
+    <div class="value">{{ rs(summary.total_purchased) }}</div>
+    <div class="sub">{{ summary.purchase_count }} purchase(s)</div></div>
+  <div class="stat stat-profit"><div class="label"><span class="stat-icon">{{ icon('banknote', 15) }}</span>Total Paid</div>
+    <div class="value">{{ rs(summary.total_paid) }}</div>
+    <div class="sub">at purchase {{ rs(summary.paid_at_purchase) }} · later payments {{ rs(summary.payments) }}</div></div>
+  <div class="stat stat-payable"><div class="label"><span class="stat-icon">{{ icon('wallet', 15) }}</span>Balance Baqi</div>
+    <div class="value">{{ rs(summary.balance) }}</div>
+    <div class="sub">amount still to pay</div></div>
+  {% else %}
+  <div class="stat stat-sale"><div class="label"><span class="stat-icon">{{ icon('receipt-text', 15) }}</span>Total Sales</div>
+    <div class="value">{{ rs(summary.total_sales) }}</div>
+    <div class="sub">Cash at sale {{ rs(summary.cash_at_sale) }} · Udhaar given {{ rs(summary.udhaar_given) }}</div></div>
+  <div class="stat stat-profit"><div class="label"><span class="stat-icon">{{ icon('banknote', 15) }}</span>Cash Received</div>
+    <div class="value">{{ rs(summary.cash_received) }}</div>
+    <div class="sub">at sale {{ rs(summary.cash_at_sale) }} · later payments {{ rs(summary.payments) }}{% if summary.returns_adjusted %} · returns adjusted {{ rs(summary.returns_adjusted) }}{% endif %}</div></div>
+  <div class="stat stat-udhaar"><div class="label"><span class="stat-icon">{{ icon('hand-coins', 15) }}</span>Udhaar Baqi</div>
+    <div class="value">{{ rs(summary.balance) }}</div>
+    <div class="sub">amount still to receive</div></div>
+  {% endif %}
 </div>
 
-<div class="grid two">
-  <div class="card">
+<div class="card ledger-card">
     <h3>{{ icon('book-open', 17) }} Ledger</h3>
     {% if entries %}
-    <table><tr><th>Date</th><th>Detail</th><th class="num">Debit</th>
-      <th class="num">Credit</th><th class="num">Balance</th></tr>
+    <div class="table-wrap">
+    <table class="ledger-table"><thead><tr><th>Date</th><th>Detail</th>
+      <th class="num">{{ 'Debit — Stock Purchased' if kind=='supplier' else 'Debit — Sale' }}</th>
+      <th class="num">{{ 'Credit — Payment' if kind=='supplier' else 'Credit — Cash / Payment' }}</th>
+      <th class="num">{{ 'Balance (Baqi)' if kind=='supplier' else 'Balance (Udhaar)' }}</th></tr></thead>
+      <tbody>
       {% for e in entries %}
-      <tr><td>{{ fdate(e.date) }}</td>
+      <tr><td style="white-space:nowrap">{{ fdate(e.date) }}</td>
         <td>{% if e.link %}<a href="{{ e.link }}">{{ e.label }}</a>{% else %}{{ e.label }}{% endif %}</td>
         <td class="num">{{ rs(e.debit) if e.debit else '—' }}</td>
         <td class="num">{{ rs(e.credit) if e.credit else '—' }}</td>
         <td class="num"><b>{{ rs(e.running) }}</b></td></tr>
       {% endfor %}
+      </tbody>
+      <tfoot><tr><td colspan="2"><b>Total</b></td>
+        <td class="num"><b>{{ rs(summary.opening + (summary.total_purchased if kind=='supplier' else summary.total_sales)) }}</b></td>
+        <td class="num"><b>{{ rs((summary.total_paid if kind=='supplier' else summary.cash_received + summary.returns_adjusted)) }}</b></td>
+        <td class="num"><b>{{ rs(summary.balance) }}</b></td></tr></tfoot>
     </table>
-    {% else %}<p class="empty">No ledger entries yet.</p>{% endif %}
-  </div>
-  <div class="card">
+    </div>
+    {% else %}<p class="empty">No entries yet. {{ 'Purchases and payments' if kind=='supplier' else 'Sales and payments' }} will appear here.</p>{% endif %}
+</div>
+<div class="card no-print payment-card">
     <h3>{{ icon('hand-coins', 17) }} {{ 'Record Payment to Supplier' if kind=='supplier' else 'Receive Udhaar Payment' }}</h3>
     <form method="post" action="{{ url_for(kind + '_pay', party_id=party.id) }}">
       <div class="field"><label>Amount (Rs) *</label>
@@ -42,6 +80,5 @@
       <div class="field"><label>Notes</label><input name="notes" placeholder="Cash / bank / cheque…"></div>
       <button class="btn" type="submit">{{ icon('hand-coins', 16) }} Record Payment</button>
     </form>
-  </div>
 </div>
 {% endblock %}

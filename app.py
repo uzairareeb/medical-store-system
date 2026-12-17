@@ -14,12 +14,12 @@ from flask import (Flask, Response, abort, flash, jsonify, redirect,
                    render_template, request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from medical.core import (SaleError, available_qty, create_purchase,
-                          create_return, create_sale, customer_balance,
-                          delete_purchase, update_purchase,
-                          days_until, expiry_status, fmt_date, fmt_rs, money,
-                          now_iso, parse_date, sales_profit, supplier_balance,
-                          today, today_iso)
+from medical.core import (SaleError, available_qty, company_stock_stats,
+                          create_purchase, create_return, create_sale,
+                          customer_balance, customer_ledger, delete_purchase,
+                          update_purchase, days_until, expiry_status, fmt_date,
+                          fmt_rs, money, now_iso, parse_date, sales_profit,
+                          supplier_balance, supplier_ledger, today, today_iso)
 from medical.db import TABLES, get_conn, init_db
 from medical.importer import (EXAMPLE_ROW, TEMPLATE_HEADERS, apply_import,
                               clear_business_data, parse_rows, read_upload)
@@ -432,8 +432,12 @@ def create_app(seed=True):
                 return redirect(url_for("masters"))
             return render_template(
                 "masters.html",
-                companies=c.fetchall("SELECT * FROM companies ORDER BY name"),
-                categories=c.fetchall("SELECT * FROM categories ORDER BY name"))
+                companies=company_stock_stats(c),
+                categories=c.fetchall(
+                    "SELECT ca.id, ca.name, "
+                    "(SELECT COUNT(*) FROM medicines m "
+                    " WHERE m.category_id=ca.id) AS medicines_count "
+                    "FROM categories ca ORDER BY ca.name"))
         finally:
             c.close()
 
@@ -487,17 +491,26 @@ def create_app(seed=True):
         return _party_list("customer")
 
     def _party_list(kind):
-        table, balance_fn = _party_routes(kind)
+        table, _ = _party_routes(kind)
+        ledger_fn = supplier_ledger if kind == "supplier" else customer_ledger
         q = (request.args.get("q") or "").strip().lower()
         c = conn()
         try:
             rows = c.fetchall(f"SELECT * FROM {table} WHERE active=1 ORDER BY name")
-            for r in rows:
-                r["balance"] = balance_fn(c, r["id"])
             if q:
                 rows = [r for r in rows if q in
                         (r["name"] + " " + (r["phone"] or "")).lower()]
-            return render_template("parties.html", kind=kind, parties=rows, q=q)
+            for r in rows:
+                s = ledger_fn(c, r["id"])["summary"]
+                r["total_in"] = (s["total_purchased"] if kind == "supplier"
+                                 else s["total_sales"])
+                r["total_out"] = (s["total_paid"] if kind == "supplier"
+                                  else s["cash_received"])
+                r["balance"] = s["balance"]
+            totals = {k: money(sum(r[k] for r in rows))
+                      for k in ("total_in", "total_out", "balance")}
+            return render_template("parties.html", kind=kind, parties=rows,
+                                   q=q, totals=totals)
         finally:
             c.close()
 
@@ -570,72 +583,26 @@ def create_app(seed=True):
         return _party_detail("customer", party_id)
 
     def _party_detail(kind, party_id):
-        table, balance_fn = _party_routes(kind)
+        table, _ = _party_routes(kind)
+        ledger_fn = supplier_ledger if kind == "supplier" else customer_ledger
         c = conn()
         try:
             party = c.fetchone(f"SELECT * FROM {table} WHERE id=?", (party_id,))
             if not party:
                 abort(404)
-            entries = []
-            if money(party["opening_balance"]) != 0:
-                entries.append({"date": str(party["created_at"])[:10],
-                                "label": "Opening balance",
-                                "debit": money(party["opening_balance"]),
-                                "credit": 0, "link": None})
-            if kind == "supplier":
-                for p in c.fetchall(
-                        "SELECT * FROM purchases WHERE supplier_id=? ORDER BY id",
-                        (party_id,)):
-                    entries.append({"date": p["purchase_date"],
-                                    "label": f"Purchase {p['invoice_no']} "
-                                             f"(total {fmt_rs(p['total'])}, "
-                                             f"paid {fmt_rs(p['paid'])})",
-                                    "debit": money(money(p["total"]) - money(p["paid"])),
-                                    "credit": 0,
-                                    "link": url_for("purchase_detail",
-                                                    purchase_id=p["id"])})
-                for p in c.fetchall(
-                        "SELECT * FROM supplier_payments WHERE supplier_id=? ORDER BY id",
-                        (party_id,)):
-                    entries.append({"date": p["payment_date"],
-                                    "label": "Payment" + (f" — {p['notes']}"
-                                                          if p["notes"] else ""),
-                                    "debit": 0, "credit": money(p["amount"]),
-                                    "link": None})
-            else:
-                for s in c.fetchall(
-                        "SELECT * FROM sales WHERE customer_id=? ORDER BY id",
-                        (party_id,)):
-                    entries.append({"date": s["sale_date"],
-                                    "label": f"Sale {s['invoice_no']} "
-                                             f"(total {fmt_rs(s['total'])}, "
-                                             f"paid {fmt_rs(s['paid'])})",
-                                    "debit": money(s["due"]), "credit": 0,
-                                    "link": url_for("receipt", sale_id=s["id"])})
-                for r in c.fetchall(
-                        "SELECT r.* FROM sale_returns r JOIN sales s ON s.id=r.sale_id "
-                        "WHERE s.customer_id=? AND r.due_adjusted>0 ORDER BY r.id",
-                        (party_id,)):
-                    entries.append({"date": r["return_date"],
-                                    "label": "Sale return adjusted against udhaar",
-                                    "debit": 0, "credit": money(r["due_adjusted"]),
-                                    "link": None})
-                for p in c.fetchall(
-                        "SELECT * FROM customer_payments WHERE customer_id=? ORDER BY id",
-                        (party_id,)):
-                    entries.append({"date": p["payment_date"],
-                                    "label": "Payment received" +
-                                             (f" — {p['notes']}" if p["notes"] else ""),
-                                    "debit": 0, "credit": money(p["amount"]),
-                                    "link": None})
-            entries.sort(key=lambda e: (str(e["date"]),))
-            running = 0.0
-            for e in entries:
-                running = money(running + e["debit"] - e["credit"])
-                e["running"] = running
+            ledger = ledger_fn(c, party_id)
+            for e in ledger["entries"]:
+                if e["ref_type"] == "purchase":
+                    e["link"] = url_for("purchase_detail",
+                                        purchase_id=e["ref_id"])
+                elif e["ref_type"] == "sale":
+                    e["link"] = url_for("receipt", sale_id=e["ref_id"])
+                else:
+                    e["link"] = None
             return render_template("party_detail.html", kind=kind, party=party,
-                                   entries=entries,
-                                   balance=balance_fn(c, party_id))
+                                   entries=ledger["entries"],
+                                   summary=ledger["summary"],
+                                   balance=ledger["summary"]["balance"])
         finally:
             c.close()
 

@@ -570,6 +570,150 @@ def supplier_balance(conn, supplier_id):
     return money(money(sup["opening_balance"]) + money(owed["s"]) - money(pays["s"]))
 
 
+def _ledger_finish(opening_entry, entries):
+    """Chronological entries (opening pinned first) with running balance."""
+    entries.sort(key=lambda e: (str(e["date"])[:10], str(e.pop("_ts", "")),
+                                e.pop("_seq", 0)))
+    if opening_entry:
+        entries.insert(0, opening_entry)
+    running = 0.0
+    for e in entries:
+        running = money(running + e["debit"] - e["credit"])
+        e["running"] = running
+    return entries
+
+
+def supplier_ledger(conn, supplier_id):
+    """Gross supplier ledger: stock purchased vs payments, baqi running.
+
+    Debit = purchase total, credit = paid at purchase + later payments.
+    Summary balance == supplier_balance() (opening included)."""
+    sup = conn.fetchone("SELECT * FROM suppliers WHERE id=?", (supplier_id,))
+    if not sup:
+        return None
+    opening = money(sup["opening_balance"])
+    entries, seq = [], 0
+    total_purchased = paid_at_purchase = payments = 0.0
+    purchases = conn.fetchall(
+        "SELECT * FROM purchases WHERE supplier_id=? ORDER BY id", (supplier_id,))
+    for p in purchases:
+        seq += 1
+        total_purchased = money(total_purchased + money(p["total"]))
+        paid_at_purchase = money(paid_at_purchase + money(p["paid"]))
+        entries.append({"date": str(p["purchase_date"])[:10],
+                        "label": f"Stock purchased — {p['invoice_no'] or 'Purchase'}",
+                        "debit": money(p["total"]), "credit": money(p["paid"]),
+                        "ref_type": "purchase", "ref_id": p["id"],
+                        "_ts": p["created_at"], "_seq": seq})
+    for p in conn.fetchall(
+            "SELECT * FROM supplier_payments WHERE supplier_id=? ORDER BY id",
+            (supplier_id,)):
+        seq += 1
+        payments = money(payments + money(p["amount"]))
+        entries.append({"date": str(p["payment_date"])[:10],
+                        "label": "Payment" + (f" — {p['notes']}" if p["notes"] else ""),
+                        "debit": 0.0, "credit": money(p["amount"]),
+                        "ref_type": None, "ref_id": None,
+                        "_ts": p["created_at"], "_seq": seq})
+    opening_entry = None
+    if opening != 0:
+        opening_entry = {"date": str(sup["created_at"])[:10],
+                         "label": "Opening balance", "debit": opening,
+                         "credit": 0.0, "ref_type": None, "ref_id": None}
+    total_paid = money(paid_at_purchase + payments)
+    summary = {"opening": opening, "total_purchased": total_purchased,
+               "paid_at_purchase": paid_at_purchase, "payments": payments,
+               "total_paid": total_paid, "purchase_count": len(purchases),
+               "balance": money(opening + total_purchased - total_paid)}
+    return {"summary": summary,
+            "entries": _ledger_finish(opening_entry, entries)}
+
+
+def customer_ledger(conn, customer_id):
+    """Gross customer ledger: sales (cash/udhaar) vs cash received.
+
+    Debit = sale total, credit = cash paid at sale + later payments +
+    sale-return udhaar adjustments. Balance == customer_balance()."""
+    cust = conn.fetchone("SELECT * FROM customers WHERE id=?", (customer_id,))
+    if not cust:
+        return None
+    opening = money(cust["opening_balance"])
+    entries, seq = [], 0
+    total_sales = cash_at_sale = udhaar_given = 0.0
+    payments = returns_adjusted = 0.0
+    sales = conn.fetchall(
+        "SELECT * FROM sales WHERE customer_id=? ORDER BY id", (customer_id,))
+    for s in sales:
+        seq += 1
+        total_sales = money(total_sales + money(s["total"]))
+        cash_at_sale = money(cash_at_sale + money(s["paid"]))
+        udhaar_given = money(udhaar_given + money(s["due"]))
+        entries.append({"date": str(s["sale_date"])[:10],
+                        "label": f"Sale — {s['invoice_no'] or 'Sale'}",
+                        "debit": money(s["total"]), "credit": money(s["paid"]),
+                        "ref_type": "sale", "ref_id": s["id"],
+                        "_ts": s["created_at"], "_seq": seq})
+    for r in conn.fetchall(
+            "SELECT r.*, s.invoice_no FROM sale_returns r "
+            "JOIN sales s ON s.id=r.sale_id "
+            "WHERE s.customer_id=? AND r.due_adjusted>0 ORDER BY r.id",
+            (customer_id,)):
+        seq += 1
+        returns_adjusted = money(returns_adjusted + money(r["due_adjusted"]))
+        entries.append({"date": str(r["return_date"])[:10],
+                        "label": "Sale return adjusted against udhaar"
+                                 + (f" ({r['invoice_no']})" if r["invoice_no"] else ""),
+                        "debit": 0.0, "credit": money(r["due_adjusted"]),
+                        "ref_type": None, "ref_id": None,
+                        "_ts": r["created_at"], "_seq": seq})
+    for p in conn.fetchall(
+            "SELECT * FROM customer_payments WHERE customer_id=? ORDER BY id",
+            (customer_id,)):
+        seq += 1
+        payments = money(payments + money(p["amount"]))
+        entries.append({"date": str(p["payment_date"])[:10],
+                        "label": "Payment received"
+                                 + (f" — {p['notes']}" if p["notes"] else ""),
+                        "debit": 0.0, "credit": money(p["amount"]),
+                        "ref_type": None, "ref_id": None,
+                        "_ts": p["created_at"], "_seq": seq})
+    opening_entry = None
+    if opening != 0:
+        opening_entry = {"date": str(cust["created_at"])[:10],
+                         "label": "Opening balance", "debit": opening,
+                         "credit": 0.0, "ref_type": None, "ref_id": None}
+    cash_received = money(cash_at_sale + payments)
+    summary = {"opening": opening, "total_sales": total_sales,
+               "cash_at_sale": cash_at_sale, "udhaar_given": udhaar_given,
+               "payments": payments, "returns_adjusted": returns_adjusted,
+               "cash_received": cash_received, "sale_count": len(sales),
+               "balance": money(opening + total_sales - cash_received
+                                - returns_adjusted)}
+    return {"summary": summary,
+            "entries": _ledger_finish(opening_entry, entries)}
+
+
+def company_stock_stats(conn):
+    """Per medicine-company: medicines count, stock purchased value
+    (Σ purchase qty × unit purchase cost) and current stock value."""
+    rows = conn.fetchall(
+        "SELECT co.id, co.name, "
+        "(SELECT COUNT(*) FROM medicines m WHERE m.company_id=co.id) "
+        "  AS medicines_count, "
+        "COALESCE((SELECT SUM(pi.qty_units * pi.purchase_price) "
+        "  FROM purchase_items pi JOIN medicines m ON m.id=pi.medicine_id "
+        "  WHERE m.company_id=co.id), 0) AS stock_purchased, "
+        "COALESCE((SELECT SUM(b.qty_units * b.purchase_price) "
+        "  FROM batches b JOIN medicines m ON m.id=b.medicine_id "
+        "  WHERE m.company_id=co.id), 0) AS stock_value "
+        "FROM companies co ORDER BY co.name")
+    for r in rows:
+        r["medicines_count"] = int(r["medicines_count"] or 0)
+        r["stock_purchased"] = money(r["stock_purchased"])
+        r["stock_value"] = money(r["stock_value"])
+    return rows
+
+
 def sales_profit(conn, date_from, date_to):
     """Net sales, COGS and gross profit for a date range (returns deducted)."""
     s = conn.fetchone(
