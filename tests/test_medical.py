@@ -888,3 +888,32 @@ class TestLedgers(Base):
         self.assertEqual(client.get("/masters").status_code, 403)
         self.assertEqual(client.get("/customers").status_code, 200)
         self.assertEqual(client.get(f"/customers/{cust}").status_code, 200)
+
+
+
+class TestPktFallback(unittest.TestCase):
+    def test_pkt_offset_is_plus_five(self):
+        from medical import core
+        offset = dt.datetime.now(core.PKT).utcoffset()
+        self.assertEqual(offset, dt.timedelta(hours=5))
+
+    def test_fallback_when_zoneinfo_missing(self):
+        # Windows without tzdata: ZoneInfo("Asia/Karachi") raises.
+        # _pkt_timezone must fall back to fixed UTC+05:00, not crash.
+        import zoneinfo
+        from unittest import mock
+        from medical import core
+        with mock.patch.object(
+                core, "ZoneInfo",
+                side_effect=zoneinfo.ZoneInfoNotFoundError("Asia/Karachi")):
+            fallback = core._pkt_timezone()
+        self.assertEqual(
+            dt.datetime.now(fallback).utcoffset(),
+            dt.timedelta(hours=5))
+        self.assertEqual(
+            dt.datetime.now(fallback).date(),
+            dt.datetime.now(
+                dt.timezone(dt.timedelta(hours=5))).date())
+        self.assertIsInstance(core.today(), dt.date)
+        self.assertRegex(core.now_iso(),
+                         r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")

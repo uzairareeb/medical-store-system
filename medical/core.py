@@ -2,7 +2,16 @@
 import datetime as _dt
 from zoneinfo import ZoneInfo
 
-PKT = ZoneInfo("Asia/Karachi")
+def _pkt_timezone():
+    try:
+        return ZoneInfo("Asia/Karachi")
+    except Exception:
+        # Windows has no system tz database; if the tzdata package is
+        # also missing, fall back to fixed UTC+05:00 (no DST in Pakistan).
+        return _dt.timezone(_dt.timedelta(hours=5), "PKT")
+
+
+PKT = _pkt_timezone()
 
 
 def today():
