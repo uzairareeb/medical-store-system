@@ -17,6 +17,7 @@
   <section class="login-brand" aria-label="Store information">
     <div class="login-brand-inner">
       <div class="login-mark store-logo" role="img" aria-label="First Aid Medical And Vet Store logo"></div>
+      <p class="login-eyebrow">Medical &middot; Vet &middot; First Aid</p>
       <h1>{{ settings.store_name or 'City Medical Store' }}</h1>
       <p class="login-tagline">Medical Store Management System</p>
 
@@ -58,6 +59,7 @@
   <!-- Login form panel -->
   <section class="login-panel" aria-label="Sign in">
     <div class="login-form-wrap">
+      <div class="login-card-brand"><span class="login-card-logo store-logo" role="img" aria-label="Store logo"></span><span class="login-card-store">{{ settings.store_name or 'Medical Store' }}</span></div>
       <h2>Welcome back</h2>
       <p class="login-form-sub">Sign in to continue to your store dashboard.</p>
 

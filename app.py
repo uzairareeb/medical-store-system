@@ -954,8 +954,10 @@ def create_app(seed=True):
             returns = c.fetchall(
                 "SELECT * FROM sale_returns WHERE sale_id=? ORDER BY id", (sale_id,))
             style = request.args.get("style") or "thermal"
+            autoprint = request.args.get("autoprint") == "1"
             return render_template("receipt.html", sale=sale, items=items,
-                                   returns=returns, style=style)
+                                   returns=returns, style=style,
+                                   autoprint=autoprint)
         finally:
             c.close()
 

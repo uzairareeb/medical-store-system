@@ -917,3 +917,47 @@ class TestPktFallback(unittest.TestCase):
         self.assertIsInstance(core.today(), dt.date)
         self.assertRegex(core.now_iso(),
                          r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$")
+
+
+class TestReceiptAutoprint(unittest.TestCase):
+    """POS sale -> receipt prints directly, no popup (desktop fix)."""
+
+    def login(self, client):
+        return client.post("/login", data={"username": "admin",
+                                           "password": "admin123"})
+
+    def make_sale(self, client):
+        meds = client.get("/api/medicines/search?q=Panadol").get_json()
+        res = client.post("/pos/checkout", json={
+            "items": [{"medicine_id": meds[0]["id"], "qty": 1,
+                       "unit": "strip"}], "paid": 1000})
+        data = res.get_json()
+        self.assertTrue(data["ok"], data)
+        return data
+
+    def test_pos_navigates_same_window_with_autoprint(self):
+        client = app.test_client()
+        self.login(client)
+        pos = client.get("/pos")
+        self.assertEqual(pos.status_code, 200)
+        # Popup printing silently died in the desktop app window.
+        self.assertNotIn(b"window.open", pos.data)
+        self.assertIn(b"autoprint=1&return=pos", pos.data)
+        self.assertIn(b"window.location.href", pos.data)
+
+    def test_receipt_autoprint_script_only_with_flag(self):
+        client = app.test_client()
+        self.login(client)
+        data = self.make_sale(client)
+        auto = client.get(data["receipt_url"] + "?autoprint=1&return=pos")
+        self.assertEqual(auto.status_code, 200)
+        self.assertIn(b"window.print()", auto.data)
+        # Desktop shell owns silent printing; page must skip in Electron.
+        self.assertIn(b"Electron", auto.data)
+        self.assertIn(b"Print Again", auto.data)
+        self.assertIn(b"Back to POS", auto.data)
+        # Sales-list reprint: no flag, no auto-print script.
+        plain = client.get(data["receipt_url"])
+        self.assertEqual(plain.status_code, 200)
+        self.assertNotIn(b"afterprint", plain.data)
+        self.assertIn(data["invoice_no"].encode(), plain.data)

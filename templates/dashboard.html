@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Dashboard{% endblock %}
+{% block head_extra %}<link rel="stylesheet" href="{{ url_for('static', filename='login-bg.css') }}">{% endblock %}
 {% block content %}
 <section class="welcome-banner">
   <div class="welcome-text">

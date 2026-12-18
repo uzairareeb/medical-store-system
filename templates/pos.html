@@ -138,8 +138,11 @@ $('search').addEventListener('input',e=>{
 $('search').addEventListener('keydown',e=>{
   if(e.key==='Enter'){e.preventDefault();search(e.target.value.trim());}});
 $('med-type').addEventListener('change',()=>search($('search').value.trim()));
+let checkingOut=false;
 $('checkout').onclick=async()=>{
+  if(checkingOut)return;
   if(!cart.size){showError('Cart is empty.');return;}
+  checkingOut=true;$('checkout').disabled=true;
   const t=totals();
   const paid=$('paid').value===''?t.total:(+$('paid').value||0);
   const body={items:[...cart.values()].map(l=>({medicine_id:l.med.id,qty:l.qty,unit:l.unit})),
@@ -149,7 +152,8 @@ $('checkout').onclick=async()=>{
   const res=await fetch('/pos/checkout',{method:'POST',
     headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const data=await res.json();
-  if(!data.ok){showError(data.error);return;}
+  if(!data.ok){checkingOut=false;$('checkout').disabled=false;
+    showError(data.error);return;}
   $('pos-error').style.display='none';
   const s=$('pos-success');
   s.innerHTML=`Sale complete — Invoice <b>${data.invoice_no}</b>, Total ${fmt(data.total)}`+
@@ -157,7 +161,9 @@ $('checkout').onclick=async()=>{
     `. <a href="${data.receipt_url}">Open receipt</a>`;
   s.style.display='block';
   cart.clear(); $('discount').value=0; $('paid').value=''; renderCart(); search('');
-  window.open(data.receipt_url,'_blank');
+  // Same-window navigation to the receipt with autoprint: popups are
+  // blocked in the desktop app window, so a new-window call silently died.
+  window.location.href=data.receipt_url+'?autoprint=1&return=pos';
 };
 search(''); renderCart();
 </script>
