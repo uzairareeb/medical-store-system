@@ -375,13 +375,24 @@ tfoot td{border-top:2px solid var(--line);border-bottom:0;background:#f2f8f9;col
   html,body,.layout,.main{height:auto!important;min-height:0!important}
   .layout{display:block}
   .main{margin:0;max-width:none}
-  .receipt.thermal{width:72mm;max-width:72mm;height:auto;min-height:0;margin:0 auto;padding:2mm 2mm 4mm;border:0;overflow:visible;font-size:12px;line-height:1.35}
-  .receipt.thermal h2{font-size:16px}
-  .receipt.thermal table{font-size:11.5px}
-  .receipt.thermal td,.receipt.thermal th{padding:3px 2px}
-  .receipt.thermal .totals{font-size:13px}
-  .receipt.thermal .totals .grand{font-size:16px}
-  .receipt.thermal hr{margin:6px 0}
+  /* Full-width mini-receipt at the printer's exact 72mm print width.
+     Layout width = print width, so nothing is scaled down. Thermal
+     paper only renders black: every glyph is pure #000 and bold
+     enough to burn dark; no grey/muted text, no shading reliance. */
+  .receipt.thermal{width:72mm;max-width:72mm;height:auto;min-height:0;margin:0 auto;padding:2mm 1.5mm 3mm;border:0;overflow:visible;background:#fff;color:#000;font-family:Arial,Helvetica,sans-serif;font-size:12.5px;font-weight:700;line-height:1.35;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .receipt.thermal *{color:#000!important;background:transparent!important;border-color:#000!important;text-shadow:none!important;box-shadow:none!important}
+  .receipt.thermal h2{font-size:20px;font-weight:800;text-align:center;line-height:1.2;margin:0 0 3px}
+  .receipt.thermal .center{text-align:center;font-size:12.5px;font-weight:700}
+  .receipt.thermal .muted{color:#000!important;font-size:11.5px;font-weight:700}
+  .receipt.thermal table{width:100%;table-layout:fixed;font-size:12.5px;font-weight:700}
+  .receipt.thermal th{font-size:12px;font-weight:800;text-transform:none;letter-spacing:0}
+  .receipt.thermal td,.receipt.thermal th{padding:3px 2px;border-bottom:1px dashed #000;vertical-align:top;word-wrap:break-word}
+  .receipt.thermal th:nth-child(2),.receipt.thermal td:nth-child(2){width:30px;text-align:right}
+  .receipt.thermal th:nth-child(3),.receipt.thermal td:nth-child(3){width:56px;text-align:right}
+  .receipt.thermal th:nth-child(4),.receipt.thermal td:nth-child(4){width:62px;text-align:right}
+  .receipt.thermal .totals{font-size:13.5px;font-weight:700}
+  .receipt.thermal .totals .grand{font-size:18px;font-weight:800;border-top:2px solid #000}
+  .receipt.thermal hr{border:0;border-top:1.5px dashed #000;margin:6px 0}
   .receipt.thermal>*:last-child{margin-bottom:0;padding-bottom:0}
   .receipt.a4{width:auto;max-width:100%;height:auto;min-height:0}
 }

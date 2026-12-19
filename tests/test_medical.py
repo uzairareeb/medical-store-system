@@ -1028,3 +1028,30 @@ class TestThermalReceiptPrint(unittest.TestCase):
         self.assertNotIn("scrollHeight", js)
         self.assertIn("@page{size:80mm ${heightMm}mm;margin:0}", js)
         self.assertIn("thermal-exact-page", js)
+
+    def test_thermal_receipt_full_width_black_bold_no_shrink(self):
+        # v1.3.5: printed bill was tiny + faint. Layout must equal the
+        # 72mm print width, text pure black and bold, scale exactly 100%.
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "static", "style.css"),
+                  encoding="utf-8") as fh:
+            css = fh.read()
+        block = css.split("/* ---- Thermal receipt print")[1]
+        self.assertIn("width:72mm;max-width:72mm", block)
+        self.assertIn("color:#000!important", block)      # incl. .muted
+        self.assertIn("font-weight:700", block)            # base weight
+        self.assertIn("font-size:12.5px", block)           # items/base
+        self.assertIn(".receipt.thermal h2{font-size:20px;font-weight:800",
+                      block)                               # store name
+        self.assertIn(".totals .grand{font-size:18px;font-weight:800",
+                      block)                               # grand total
+        self.assertIn("border-top:1.5px dashed #000", block)
+        self.assertNotIn("var(--muted)", block)
+        self.assertNotIn("Courier", block)
+        shell = os.path.expanduser(
+            "~/workspace/first-aid-store-desktop/packaging/shell/main.js")
+        if os.path.exists(shell):
+            with open(shell, encoding="utf-8") as fh:
+                js = fh.read()
+            self.assertIn("scaleFactor: 100", js)  # no fit-to-page shrink
