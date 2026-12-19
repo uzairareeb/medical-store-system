@@ -358,10 +358,16 @@ tfoot td{border-top:2px solid var(--line);border-bottom:0;background:#f2f8f9;col
 
 /* ---- Thermal receipt print (Black Copper BC-85AC, 80mm paper) ----
    Paper is 80mm wide with a 72mm printable area. The page height must
-   follow the bill content only ("auto"), never A4/full-page height,
-   otherwise the printer feeds a long strip of blank paper after the
-   bill. A4 receipts keep their own named A4 page. */
-@page thermal-receipt{size:80mm auto;margin:0}
+   equal the bill content only, never A4/full-page height, otherwise
+   the printer feeds a long strip of blank paper after the bill.
+   NOTE: "size:80mm + auto" is INVALID CSS — Chromium drops the whole
+   size declaration, and the global ledger "@page{size:A4}" above then
+   wins, giving a full A4-height page (proven in Chromium).
+   So no size is declared here; at print time the exact measured
+   height is injected as "@page{size:80mm <height>mm;margin:0}"
+   (receipt page JS in browsers, desktop shell in the app), which
+   overrides the A4 page. A4 receipts keep their own named A4 page. */
+@page thermal-receipt{margin:0}
 @page a4-receipt{size:A4;margin:14mm}
 .receipt.thermal{page:thermal-receipt}
 .receipt.a4{page:a4-receipt}

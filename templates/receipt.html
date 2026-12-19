@@ -3,7 +3,7 @@
 {% block title %}Receipt {{ sale.invoice_no }}{% endblock %}
 {% block head_extra %}<style>
 {% if style=='a4' %}@page{size:A4;margin:14mm}
-{% else %}@page{size:80mm auto;margin:0}
+{% else %}@page{margin:0}{# exact 80mm x measured-height injected by JS/shell at print time; "80mm + auto" is invalid and dropped #}
 {% endif %}</style>{% endblock %}
 {% block content %}
 <div class="page-head no-print"><div><h2>Receipt</h2><p>{{ sale.invoice_no }}</p></div>
@@ -56,43 +56,89 @@
 </div>
 
 <script>
-// Desktop app: "Print Again" must use the same silent 80mm thermal
-// print as POS checkout (a plain window.print() dialog would use the
-// printer driver's paper size and feed blank paper). Reloading with
-// autoprint=1 hands printing to the shell; return=receipt keeps the
-// user on this page afterwards. Browsers keep the normal dialog.
+// Thermal receipt must print at EXACT bill height (80mm paper, BC-85AC).
+// "size:80mm + auto" is invalid CSS and Chromium drops it, leaving the
+// global A4 @page (297mm) in charge -> long blank paper after the bill.
+// So before printing we measure ONLY the .receipt element at its 72mm
+// print width and inject a valid exact page size:
+//   @page{size:80mm <measured+cutter padding>mm;margin:0}
+// Desktop app (Electron): the shell does the same injection + silent
+// print with a matching pageSize, so the page itself never prints.
 (function(){
-  if (!/Electron/i.test(navigator.userAgent)) return;
-  var btn=document.getElementById('print-again');
-  if(!btn)return;
-  btn.onclick=function(){
-    var u=new URL(window.location.href);
-    u.searchParams.set('autoprint','1');
-    u.searchParams.set('return','receipt');
-    u.searchParams.set('t',Date.now());
-    window.location.href=u.toString();
-  };
-})();
-</script>
-{% if autoprint %}
-<script>
-// Arrived straight from POS checkout: print immediately, exactly once.
-// In the desktop app (Electron) the shell owns printing — it prints
-// silently to the default printer and returns to POS — so the page
-// must not also open a print dialog here.
-(function(){
-  if (/Electron/i.test(navigator.userAgent)) return;
-  var printed=false;
-  function go(){
-    if(printed)return; printed=true;
-    window.addEventListener('afterprint',function(){
-      window.location.href='{{ url_for("pos") }}';
-    },{once:true});
-    setTimeout(function(){window.print();},350);
+  var isElectron=/Electron/i.test(navigator.userAgent);
+  var isThermal={{ 'false' if style=='a4' else 'true' }};
+  function measureReceiptMm(){
+    var r=document.querySelector('.receipt.thermal');
+    if(!r)return null;
+    var st=document.createElement('style');
+    st.textContent=
+      '.sidebar,.no-print{display:none!important}'+
+      '.layout{display:block;min-height:0!important;height:auto!important}'+
+      '.main{padding:0!important;margin:0!important;max-width:none!important}'+
+      '.receipt.thermal{width:72mm!important;max-width:72mm!important;'+
+      'height:auto!important;min-height:0!important;margin:0 auto!important;'+
+      'padding:2mm 2mm 4mm!important;border:0!important;'+
+      'font-size:12px!important;line-height:1.35!important}'+
+      '.receipt.thermal h2{font-size:16px!important}'+
+      '.receipt.thermal table{font-size:11.5px!important}'+
+      '.receipt.thermal td,.receipt.thermal th{padding:3px 2px!important}'+
+      '.receipt.thermal .totals{font-size:13px!important}'+
+      '.receipt.thermal .totals .grand{font-size:16px!important}'+
+      '.receipt.thermal hr{margin:6px 0!important}';
+    document.head.appendChild(st);
+    var hPx=Math.ceil(r.getBoundingClientRect().height);
+    st.remove();
+    if(!hPx||hPx<=0)return null;
+    // CSS px at 96dpi -> mm, +10mm so the cutter clears the last line.
+    return Math.round(hPx*25.4/96)+10;
   }
-  if(document.readyState==='complete')go();
-  else window.addEventListener('load',go);
+  function printThermalExact(){
+    var hMm=measureReceiptMm();
+    if(hMm){
+      var st=document.createElement('style');
+      st.id='thermal-exact-page';
+      st.textContent='@page{size:80mm '+hMm+'mm;margin:0}'+
+        '@page thermal-receipt{size:80mm '+hMm+'mm;margin:0}';
+      document.head.appendChild(st);
+    }
+    window.print();
+  }
+  var btn=document.getElementById('print-again');
+  if(btn){
+    btn.onclick=function(){
+      if(isElectron){
+        // Same silent thermal print as POS checkout, via the shell.
+        var u=new URL(window.location.href);
+        u.searchParams.set('autoprint','1');
+        u.searchParams.set('return','receipt');
+        u.searchParams.set('t',Date.now());
+        window.location.href=u.toString();
+      }else if(isThermal){
+        printThermalExact();
+      }else{
+        window.print();
+      }
+    };
+  }
+  {% if autoprint %}
+  // Arrived straight from POS checkout: print immediately, exactly
+  // once. In the desktop app the shell owns printing (silent, then
+  // back to POS), so the page must not also open a print dialog.
+  if(!isElectron){
+    var printed=false;
+    function go(){
+      if(printed)return; printed=true;
+      window.addEventListener('afterprint',function(){
+        window.location.href='{{ url_for("pos") }}';
+      },{once:true});
+      setTimeout(function(){
+        if(isThermal)printThermalExact(); else window.print();
+      },350);
+    }
+    if(document.readyState==='complete')go();
+    else window.addEventListener('load',go);
+  }
+  {% endif %}
 })();
 </script>
-{% endif %}
 {% endblock %}

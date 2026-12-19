@@ -966,13 +966,17 @@ class TestReceiptAutoprint(unittest.TestCase):
 class TestThermalReceiptPrint(unittest.TestCase):
     """BC-85AC 80mm thermal: page height = bill content, no blank feed."""
 
-    def test_thermal_page_css_is_80mm_auto_not_a4(self):
+    def test_thermal_page_css_has_no_invalid_80mm_auto(self):
         import os
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(root, "static", "style.css"),
                   encoding="utf-8") as fh:
             css = fh.read()
-        self.assertIn("@page thermal-receipt{size:80mm auto;margin:0}", css)
+        # "size:80mm auto" is INVALID CSS; Chromium drops it and the
+        # global ledger @page A4 (297mm) wins -> blank paper feed.
+        # Exact height is injected at print time instead.
+        self.assertNotIn("size:80mm auto", css)
+        self.assertIn("@page thermal-receipt{margin:0}", css)
         self.assertIn("@page a4-receipt{size:A4", css)
         self.assertIn(".receipt.thermal{page:thermal-receipt}", css)
         # Print area of an 80mm printer is 72mm; height follows content.
@@ -993,7 +997,12 @@ class TestThermalReceiptPrint(unittest.TestCase):
         data = res.get_json()
         self.assertTrue(data["ok"], data)
         thermal = client.get(data["receipt_url"])
-        self.assertIn(b"@page{size:80mm auto;margin:0}", thermal.data)
+        self.assertNotIn(b"size:80mm auto", thermal.data)
+        # Browser path measures .receipt only and injects exact size.
+        self.assertIn(b"measureReceiptMm", thermal.data)
+        self.assertIn(b"@page{size:80mm ", thermal.data)
+        self.assertIn(b"querySelector('.receipt.thermal')", thermal.data)
+        self.assertNotIn(b"scrollHeight", thermal.data)
         self.assertIn(b'class="receipt thermal"', thermal.data)
         a4 = client.get(data["receipt_url"] + "?style=a4")
         self.assertIn(b"@page{size:A4", a4.data)
@@ -1013,3 +1022,9 @@ class TestThermalReceiptPrint(unittest.TestCase):
         self.assertIn("25400 / 96", js)  # CSS px -> microns at 96dpi
         self.assertIn("height: heightMicrons", js)
         self.assertIn("RECEIPT_FALLBACK_HEIGHT_MICRONS = 200000", js)
+        # Shell measures ONLY .receipt (never document scrollHeight)
+        # and injects a valid exact @page so CSS A4 cannot override.
+        self.assertIn("querySelector('.receipt.thermal')", js)
+        self.assertNotIn("scrollHeight", js)
+        self.assertIn("@page{size:80mm ${heightMm}mm;margin:0}", js)
+        self.assertIn("thermal-exact-page", js)
