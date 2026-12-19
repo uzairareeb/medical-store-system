@@ -979,8 +979,8 @@ class TestThermalReceiptPrint(unittest.TestCase):
         self.assertIn("@page thermal-receipt{margin:0}", css)
         self.assertIn("@page a4-receipt{size:A4", css)
         self.assertIn(".receipt.thermal{page:thermal-receipt}", css)
-        # Print area of an 80mm printer is 72mm; height follows content.
-        self.assertIn(".receipt.thermal{width:72mm", css)
+        # 68mm inside the 72mm printable area; height follows content.
+        self.assertIn("width:68mm;max-width:68mm", css)
         self.assertIn("min-height:0!important", css)
         thermal_block = css.split("/* ---- Thermal receipt print")[1]
         self.assertNotIn("297mm", thermal_block)
@@ -1030,15 +1030,16 @@ class TestThermalReceiptPrint(unittest.TestCase):
         self.assertIn("thermal-exact-page", js)
 
     def test_thermal_receipt_full_width_black_bold_no_shrink(self):
-        # v1.3.5: printed bill was tiny + faint. Layout must equal the
-        # 72mm print width, text pure black and bold, scale exactly 100%.
+        # v1.3.5: printed bill was tiny + faint; v1.3.6: right edge
+        # clipped + blank top. 68mm centred in 72mm printable area,
+        # text pure black and bold, scale exactly 100%.
         import os
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         with open(os.path.join(root, "static", "style.css"),
                   encoding="utf-8") as fh:
             css = fh.read()
         block = css.split("/* ---- Thermal receipt print")[1]
-        self.assertIn("width:72mm;max-width:72mm", block)
+        self.assertIn("width:68mm;max-width:68mm", block)
         self.assertIn("color:#000!important", block)      # incl. .muted
         self.assertIn("font-weight:700", block)            # base weight
         self.assertIn("font-size:12.5px", block)           # items/base
@@ -1055,3 +1056,12 @@ class TestThermalReceiptPrint(unittest.TestCase):
             with open(shell, encoding="utf-8") as fh:
                 js = fh.read()
             self.assertIn("scaleFactor: 100", js)  # no fit-to-page shrink
+            self.assertIn("margins: { marginType: 'none' }", js)
+            # Measure snippet must mirror print CSS (column widths!),
+            # else measured height > print height -> blank top feed.
+            self.assertIn("nth-child(4)", js)
+            self.assertIn("width:68mm!important", js)
+            self.assertIn("RECEIPT_CUTTER_PADDING_MICRONS = 6000", js)
+        # Amount column wide enough for "Rs 2,000.00", never clipped.
+        self.assertIn("td:nth-child(4){width:72px;white-space:nowrap", block)
+        self.assertIn("padding:1.5mm 2mm 2.5mm", block)

@@ -59,7 +59,7 @@
 // Thermal receipt must print at EXACT bill height (80mm paper, BC-85AC).
 // "size:80mm + auto" is invalid CSS and Chromium drops it, leaving the
 // global A4 @page (297mm) in charge -> long blank paper after the bill.
-// So before printing we measure ONLY the .receipt element at its 72mm
+// So before printing we measure ONLY the .receipt element at its 68mm
 // print width and inject a valid exact page size:
 //   @page{size:80mm <measured+cutter padding>mm;margin:0}
 // Desktop app (Electron): the shell does the same injection + silent
@@ -71,26 +71,39 @@
     var r=document.querySelector('.receipt.thermal');
     if(!r)return null;
     var st=document.createElement('style');
+    // MUST mirror the thermal @media print CSS in style.css exactly:
+    // v1.3.5's snippet omitted column widths/totals padding, measured
+    // ~16mm taller than the real print, and the printer fed that
+    // difference as blank paper at the top of the slip.
     st.textContent=
       '.sidebar,.no-print{display:none!important}'+
+      'html,body{margin:0!important;padding:0!important}'+
       '.layout{display:block;min-height:0!important;height:auto!important}'+
       '.main{padding:0!important;margin:0!important;max-width:none!important}'+
-      '.receipt.thermal{width:72mm!important;max-width:72mm!important;'+
+      '.receipt.thermal{box-sizing:border-box!important;width:68mm!important;max-width:68mm!important;'+
       'height:auto!important;min-height:0!important;margin:0 auto!important;'+
-      'padding:2mm 1.5mm 3mm!important;border:0!important;'+
+      'padding:1.5mm 2mm 2.5mm!important;border:0!important;'+
       'font-family:Arial,Helvetica,sans-serif!important;font-size:12.5px!important;font-weight:700!important;line-height:1.35!important}'+
-      '.receipt.thermal h2{font-size:20px!important;font-weight:800!important;line-height:1.2!important;margin:0 0 3px!important}'+
-      '.receipt.thermal table{width:100%!important;table-layout:fixed!important;font-size:12.5px!important;font-weight:700!important}'+
-      '.receipt.thermal td,.receipt.thermal th{padding:3px 2px!important}'+
+      '.receipt.thermal h2{font-size:20px!important;font-weight:800!important;text-align:center!important;line-height:1.2!important;margin:0 0 3px!important}'+
+      '.receipt.thermal .center{text-align:center!important;font-size:12.5px!important;font-weight:700!important}'+
+      '.receipt.thermal .muted{font-size:11.5px!important;font-weight:700!important}'+
+      '.receipt.thermal table{width:100%!important;table-layout:fixed!important;border-collapse:collapse!important;font-size:11.5px!important;font-weight:700!important}'+
+      '.receipt.thermal th{font-size:11.5px!important;font-weight:800!important;text-transform:none!important;letter-spacing:0!important}'+
+      '.receipt.thermal td,.receipt.thermal th{box-sizing:border-box!important;padding:3px 2px!important;vertical-align:top!important;word-wrap:break-word!important;overflow-wrap:break-word!important}'+
+      '.receipt.thermal th:nth-child(2),.receipt.thermal td:nth-child(2){width:24px!important;text-align:right!important}'+
+      '.receipt.thermal th:nth-child(3),.receipt.thermal td:nth-child(3){width:64px!important;text-align:right!important;white-space:nowrap!important}'+
+      '.receipt.thermal th:nth-child(4),.receipt.thermal td:nth-child(4){width:72px!important;text-align:right!important;white-space:nowrap!important}'+
       '.receipt.thermal .totals{font-size:13.5px!important;font-weight:700!important}'+
-      '.receipt.thermal .totals .grand{font-size:18px!important;font-weight:800!important}'+
-      '.receipt.thermal hr{margin:6px 0!important}';
+      '.receipt.thermal .totals div{display:flex!important;justify-content:space-between!important;padding:3px 0!important}'+
+      '.receipt.thermal .totals .grand{font-size:18px!important;font-weight:800!important;margin-top:4px!important;padding-top:6px!important}'+
+      '.receipt.thermal hr{border:0!important;border-top:1.5px dashed #000!important;margin:6px 0!important}'+
+      '.receipt.thermal>*:last-child{margin-bottom:0!important;padding-bottom:0!important}';
     document.head.appendChild(st);
     var hPx=Math.ceil(r.getBoundingClientRect().height);
     st.remove();
     if(!hPx||hPx<=0)return null;
-    // CSS px at 96dpi -> mm, +10mm so the cutter clears the last line.
-    return Math.round(hPx*25.4/96)+10;
+    // CSS px at 96dpi -> mm, +6mm so the cutter clears the last line.
+    return Math.round(hPx*25.4/96)+6;
   }
   function printThermalExact(){
     var hMm=measureReceiptMm();
