@@ -109,7 +109,7 @@ going live: backup → clear demo data → import real medicines.
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-40 tests: FEFO order, expired blocked, insufficient stock blocked,
+43 tests: FEFO order, expired blocked, insufficient stock blocked,
 walk-in udhaar rejected vs customer udhaar recorded, strip/pack conversion
 + % discount, purchase stock + supplier balance, return restock + balance
 adjustment, return-over-sold blocked, profit calculation, cashier blocked
@@ -128,7 +128,9 @@ unauthenticated/wrong-password never reach it, deep-link next honoured
 after the splash), supplier/customer gross ledgers (total purchased/sales,
 paid/cash received, running baqi = balance), ledger list grand totals,
 company stock-purchased/value totals, empty-party ledger zeros + cashier
-blocked from suppliers/masters.
+blocked from suppliers/masters, POS same-window receipt autoprint (no
+popup), thermal receipt print page 80mm auto / 72mm print width (no
+blank-paper feed) + desktop shell dynamic-height silent print.
 
 ## Deploy (GitHub → Vercel → Neon)
 

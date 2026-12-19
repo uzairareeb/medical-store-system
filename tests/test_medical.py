@@ -961,3 +961,55 @@ class TestReceiptAutoprint(unittest.TestCase):
         self.assertEqual(plain.status_code, 200)
         self.assertNotIn(b"afterprint", plain.data)
         self.assertIn(data["invoice_no"].encode(), plain.data)
+
+
+class TestThermalReceiptPrint(unittest.TestCase):
+    """BC-85AC 80mm thermal: page height = bill content, no blank feed."""
+
+    def test_thermal_page_css_is_80mm_auto_not_a4(self):
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "static", "style.css"),
+                  encoding="utf-8") as fh:
+            css = fh.read()
+        self.assertIn("@page thermal-receipt{size:80mm auto;margin:0}", css)
+        self.assertIn("@page a4-receipt{size:A4", css)
+        self.assertIn(".receipt.thermal{page:thermal-receipt}", css)
+        # Print area of an 80mm printer is 72mm; height follows content.
+        self.assertIn(".receipt.thermal{width:72mm", css)
+        self.assertIn("min-height:0!important", css)
+        thermal_block = css.split("/* ---- Thermal receipt print")[1]
+        self.assertNotIn("297mm", thermal_block)
+        self.assertNotIn("100vh", thermal_block)
+
+    def test_receipt_page_declares_thermal_page_size(self):
+        client = app.test_client()
+        client.post("/login", data={"username": "admin",
+                                    "password": "admin123"})
+        meds = client.get("/api/medicines/search?q=Panadol").get_json()
+        res = client.post("/pos/checkout", json={
+            "items": [{"medicine_id": meds[0]["id"], "qty": 1,
+                       "unit": "strip"}], "paid": 1000})
+        data = res.get_json()
+        self.assertTrue(data["ok"], data)
+        thermal = client.get(data["receipt_url"])
+        self.assertIn(b"@page{size:80mm auto;margin:0}", thermal.data)
+        self.assertIn(b'class="receipt thermal"', thermal.data)
+        a4 = client.get(data["receipt_url"] + "?style=a4")
+        self.assertIn(b"@page{size:A4", a4.data)
+        self.assertIn(b'class="receipt a4"', a4.data)
+
+    def test_shell_prints_dynamic_thermal_height(self):
+        import os
+        shell = os.path.expanduser(
+            "~/workspace/first-aid-store-desktop/packaging/shell/main.js")
+        if not os.path.exists(shell):
+            self.skipTest("desktop shell not present")
+        with open(shell, encoding="utf-8") as fh:
+            js = fh.read()
+        self.assertIn("RECEIPT_WIDTH_MICRONS = 80000", js)
+        self.assertIn("measureReceiptHeightMicrons", js)
+        self.assertIn("executeJavaScript", js)
+        self.assertIn("25400 / 96", js)  # CSS px -> microns at 96dpi
+        self.assertIn("height: heightMicrons", js)
+        self.assertIn("RECEIPT_FALLBACK_HEIGHT_MICRONS = 200000", js)

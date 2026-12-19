@@ -355,3 +355,27 @@ tfoot td{border-top:2px solid var(--line);border-bottom:0;background:#f2f8f9;col
 }
 @media(prefers-reduced-motion:reduce){.login-form-wrap input,.login-submit{transition:none}}
 .splash-card h1{background:none;-webkit-background-clip:border-box;background-clip:border-box;-webkit-text-fill-color:#082f47;filter:none}
+
+/* ---- Thermal receipt print (Black Copper BC-85AC, 80mm paper) ----
+   Paper is 80mm wide with a 72mm printable area. The page height must
+   follow the bill content only ("auto"), never A4/full-page height,
+   otherwise the printer feeds a long strip of blank paper after the
+   bill. A4 receipts keep their own named A4 page. */
+@page thermal-receipt{size:80mm auto;margin:0}
+@page a4-receipt{size:A4;margin:14mm}
+.receipt.thermal{page:thermal-receipt}
+.receipt.a4{page:a4-receipt}
+@media print{
+  html,body,.layout,.main{height:auto!important;min-height:0!important}
+  .layout{display:block}
+  .main{margin:0;max-width:none}
+  .receipt.thermal{width:72mm;max-width:72mm;height:auto;min-height:0;margin:0 auto;padding:2mm 2mm 4mm;border:0;overflow:visible;font-size:12px;line-height:1.35}
+  .receipt.thermal h2{font-size:16px}
+  .receipt.thermal table{font-size:11.5px}
+  .receipt.thermal td,.receipt.thermal th{padding:3px 2px}
+  .receipt.thermal .totals{font-size:13px}
+  .receipt.thermal .totals .grand{font-size:16px}
+  .receipt.thermal hr{margin:6px 0}
+  .receipt.thermal>*:last-child{margin-bottom:0;padding-bottom:0}
+  .receipt.a4{width:auto;max-width:100%;height:auto;min-height:0}
+}

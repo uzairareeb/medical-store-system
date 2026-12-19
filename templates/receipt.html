@@ -1,17 +1,21 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Receipt {{ sale.invoice_no }}{% endblock %}
+{% block head_extra %}<style>
+{% if style=='a4' %}@page{size:A4;margin:14mm}
+{% else %}@page{size:80mm auto;margin:0}
+{% endif %}</style>{% endblock %}
 {% block content %}
 <div class="page-head no-print"><div><h2>Receipt</h2><p>{{ sale.invoice_no }}</p></div>
 <div>
   <a class="btn secondary" href="{{ url_for('receipt', sale_id=sale.id, style='thermal') }}">80mm Thermal</a>
   <a class="btn secondary" href="{{ url_for('receipt', sale_id=sale.id, style='a4') }}">A4</a>
-  <button class="btn" onclick="window.print()">{{ icon('printer', 16) }} Print Again</button>
+  <button class="btn" id="print-again" onclick="window.print()">{{ icon('printer', 16) }} Print Again</button>
   <a class="btn secondary" href="{{ url_for('returns', invoice=sale.invoice_no) }}">{{ icon('undo-2', 16) }} Return Items</a>
   <a class="btn secondary" href="{{ url_for('pos') }}">{{ icon('shopping-cart', 16) }} Back to POS</a>
 </div></div>
 
-<div class="receipt {{ 'a4' if style=='a4' else '' }}">
+<div class="receipt {{ 'a4' if style=='a4' else 'thermal' }}">
   <h2>{{ settings.store_name }}</h2>
   <div class="center">{{ settings.address or '' }}{% if settings.phone %}<br>Phone: {{ settings.phone }}{% endif %}</div>
   <hr>
@@ -50,6 +54,26 @@
   <div class="center">{{ settings.receipt_footer or '' }}<br>
   <span class="muted">Medicines once sold can be returned with this receipt.</span></div>
 </div>
+
+<script>
+// Desktop app: "Print Again" must use the same silent 80mm thermal
+// print as POS checkout (a plain window.print() dialog would use the
+// printer driver's paper size and feed blank paper). Reloading with
+// autoprint=1 hands printing to the shell; return=receipt keeps the
+// user on this page afterwards. Browsers keep the normal dialog.
+(function(){
+  if (!/Electron/i.test(navigator.userAgent)) return;
+  var btn=document.getElementById('print-again');
+  if(!btn)return;
+  btn.onclick=function(){
+    var u=new URL(window.location.href);
+    u.searchParams.set('autoprint','1');
+    u.searchParams.set('return','receipt');
+    u.searchParams.set('t',Date.now());
+    window.location.href=u.toString();
+  };
+})();
+</script>
 {% if autoprint %}
 <script>
 // Arrived straight from POS checkout: print immediately, exactly once.
