@@ -87,12 +87,59 @@ Expiry, Stock Qty, Purchase Price, Sale Price.
 - Stock Qty is in smallest units; with stock, Expiry is required
   (`YYYY-MM-DD` or `DD/MM/YYYY`) and a batch is created (Batch No defaults
   to `OPENING`). Prices are per smallest unit; commas/`Rs` are tolerated.
+- A plain medicines list also imports — `Name, Type, Generic, Strength,
+  Form, Company, Category, Barcode, Rack, Pack Size, Strip Size, Reorder
+  Level, Stock (units)` with no prices/expiry columns. Stock becomes a
+  no-expiry `OPENING` batch at price Rs 0 (sellable, sells last in FEFO);
+  add real prices later via a purchase. Import such a list only once —
+  re-importing adds the stock again (medicines themselves are not
+  duplicated).
 - New companies/categories are created automatically. A medicine that
-  already exists (same name + strength + company) is reused and its stock
-  added as a batch — no duplicates.
+  already exists (barcode + same name/strength, else name + strength +
+  company, else name + strength + form) is reused and updated; same name
+  with a different strength/barcode stays a separate medicine, and a
+  barcode shared by different medicines never merges them.
 - **All-or-nothing:** every row is validated first; if any row is invalid,
   nothing is imported and the page lists row numbers + reasons.
   Max file size 5 MB / 5,000 rows.
+
+## Sales / Purchases Excel auto-import (Admin only)
+
+**Sales → Import Sales (Excel)** (`/sales/import`) and **Purchases →
+Import Purchases (Excel)** (`/purchases/import`). Each page downloads an
+`.xlsx` template (headers + EXAMPLE rows + Instructions sheet; EXAMPLE
+rows are skipped) and accepts `.xlsx`/`.csv` with tolerant header aliases.
+
+- **Sales columns:** Bill No (optional), Date, Customer, Medicine, Qty,
+  Unit (tablet/strip/pack), Price (per that unit; blank = normal sale
+  price), Discount, Paid. Same Bill No = one bill; without it,
+  Date + Customer = one bill. Medicine must already exist (exact name or
+  barcode) — unknown rows are reported, never created. New customers are
+  created; blank customer = walk-in. Stock deducts FEFO, expired blocked.
+- **Purchases columns:** Bill No (optional), Date, Supplier, Medicine,
+  Qty (smallest units), Purchase Price, Sale Price, Batch, Expiry, Paid.
+  Same Bill No = one bill; without it, Date + Supplier = one bill. New
+  suppliers/medicines are created (medicine type Medical); batch stock
+  with expiry and the supplier ledger update together.
+- Discount/Paid are **bill totals** — write once per bill (first row).
+  Blank Paid: sale = paid in full, purchase = nothing paid. Blank Date =
+  today.
+- **Per-bill transaction:** a failing bill (insufficient/expired stock,
+  walk-in udhaar, paid over purchase total) imports nothing; other bills
+  import. The report lists bills created, rows ok and every problem with
+  its row number. The identical file cannot be imported twice unless
+  "Import again anyway" is ticked (file-hash guard).
+
+## Bill Edit (Admin + Cashier)
+
+**Sales list / Receipt → Edit Bill** (`/sales/<id>/edit`). Change item
+price (price less), qty, remove/add items (POS medicine search),
+discount, paid amount and customer. On save, old quantities return to
+their original batches and new quantities deduct FEFO; totals, profit
+and customer udhaar recalculate; invoice number/date never change;
+`edited_at`/`edited_by` are recorded (auto-migrated on existing DBs).
+Blocked with a clear message when a sale return exists on the bill, or
+when stock is insufficient — nothing is half-saved.
 
 ## Clear all business data (Admin only)
 
@@ -109,7 +156,7 @@ going live: backup → clear demo data → import real medicines.
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-44 tests: FEFO order, expired blocked, insufficient stock blocked,
+61 tests: FEFO order, expired blocked, insufficient stock blocked,
 walk-in udhaar rejected vs customer udhaar recorded, strip/pack conversion
 + % discount, purchase stock + supplier balance, return restock + balance
 adjustment, return-over-sold blocked, profit calculation, cashier blocked
@@ -130,7 +177,18 @@ paid/cash received, running baqi = balance), ledger list grand totals,
 company stock-purchased/value totals, empty-party ledger zeros + cashier
 blocked from suppliers/masters, POS same-window receipt autoprint (no
 popup), thermal receipt print page 80mm auto / 72mm print width (no
-blank-paper feed) + desktop shell dynamic-height silent print.
+blank-paper feed) + desktop shell dynamic-height silent print, plain
+medicines-list import (Stock (units) no-expiry OPENING batch, duplicate
+strengths separate, shared barcode never merges, exact-duplicate rows
+merged), sales Excel import (Bill-No and date+customer grouping, FEFO,
+discount/paid/udhaar, customer auto-create, unknown-medicine row error,
+insufficient/expired bill fails while others import, duplicate-file hash
+guard + explicit re-import, header aliases/barcode, xlsx template +
+EXAMPLE skip), purchases Excel import (batch+expiry, supplier ledger +
+paid, new supplier/medicine, defaults, duplicate guard, row/bill errors),
+bill edit (price-less + qty stock/balance, add/remove item, blocked with
+returns, insufficient stock changes nothing), import/edit role access
+(cashier cannot import, can edit bill) + template downloads.
 
 ## Deploy (GitHub → Vercel → Neon)
 

@@ -3,7 +3,12 @@
 {% block title %}Sales{% endblock %}
 {% block content %}
 <div class="page-head"><div><h2>{{ icon('receipt', 22) }} Sales</h2><p>Total shown: {{ rs(total) }}</p></div>
-<a class="btn" href="{{ url_for('pos') }}">{{ icon('shopping-cart', 16) }} New Sale</a></div>
+<div style="display:flex;gap:9px;flex-wrap:wrap">
+{% if user and user.role=='admin' %}
+<a class="btn secondary" href="{{ url_for('sales_import') }}">{{ icon('upload', 16) }} Import Sales (Excel)</a>
+{% endif %}
+<a class="btn" href="{{ url_for('pos') }}">{{ icon('shopping-cart', 16) }} New Sale</a>
+</div></div>
 <form class="toolbar" method="get">
   <input name="q" value="{{ q }}" placeholder="Invoice no or customer…">
   <input name="from" type="date" value="{{ date_from }}">
@@ -21,8 +26,10 @@
     <td>{{ s.customer_name or 'Walk-in' }}</td>
     <td class="num">{{ rs(s.subtotal) }}</td><td class="num">{{ rs(s.discount_amount) }}</td>
     <td class="num"><b>{{ rs(s.total) }}</b></td><td class="num">{{ rs(s.paid) }}</td>
-    <td class="num">{{ rs(s.due) }}</td><td>{{ s.created_by }}</td>
+    <td class="num">{{ rs(s.due) }}</td><td>{{ s.created_by }}
+      {% if s.edited_at %}<br><span class="muted">edited by {{ s.edited_by }}</span>{% endif %}</td>
     <td style="white-space:nowrap"><a href="{{ url_for('receipt', sale_id=s.id) }}"class="icon-link">{{ icon('receipt', 15) }} Receipt</a> ·
+    <a href="{{ url_for('sale_edit', sale_id=s.id) }}"class="icon-link">{{ icon('pencil', 15) }} Edit Bill</a> ·
     <a href="{{ url_for('returns', invoice=s.invoice_no) }}"class="icon-link">{{ icon('undo-2', 15) }} Return</a></td></tr>
   {% endfor %}
 </table>

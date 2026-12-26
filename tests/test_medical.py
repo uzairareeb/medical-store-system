@@ -13,10 +13,12 @@ from app import create_app  # noqa: E402
 from medical.core import (SaleError, company_stock_stats, create_purchase,  # noqa: E402
                           create_return, create_sale, customer_balance,
                           customer_ledger, delete_purchase, money, now_iso,
-                          update_purchase, sales_profit, supplier_balance,
-                          supplier_ledger, today)
+                          update_purchase, update_sale, sales_profit,
+                          supplier_balance, supplier_ledger, today)
 from medical.db import get_conn, init_db  # noqa: E402
-from medical.importer import TEMPLATE_HEADERS  # noqa: E402
+from medical.importer import (TEMPLATE_HEADERS, import_purchases_file,  # noqa: E402
+                              import_sales_file, purchases_template_xlsx,
+                              sales_template_xlsx)
 
 app = create_app(seed=True)
 
@@ -1065,3 +1067,466 @@ class TestThermalReceiptPrint(unittest.TestCase):
         # Amount column wide enough for "Rs 2,000.00", never clipped.
         self.assertIn("td:nth-child(4){width:72px;white-space:nowrap", block)
         self.assertIn("padding:1.5mm 2mm 2.5mm", block)
+
+
+class TestMedicinesListImport(Base):
+    """Plain medicines list (Name/Type/.../Stock (units), no price/expiry)
+    like the store's real 301-row file."""
+
+    def test_plain_list_no_expiry_opening_stock_and_matching(self):
+        from medical.core import available_qty
+        from medical.importer import apply_import, parse_rows, read_upload
+        data = (
+            "Name,Type,Generic,Strength,Form,Company,Category,Barcode,"
+            "Rack,Pack Size,Strip Size,Reorder Level,Stock (units)\n"
+            "ListMed Alpha,Vet,,100ML,Injection,List Co,,LM-1,,1,1,2,10\n"
+            "ListMed Alpha,Vet,,50ML,Injection,List Co,,LM-2,,1,1,2,5\n"
+            # exact duplicate identity: merged, stock added once per row
+            "ListMed Beta,Vet,oxy,100ml,Injection,List Co,,,,1,1,4,0\n"
+            "ListMed Beta,Vet,oxy,100ml,Injection,List Co,,LB-9,,1,1,4,7\n"
+            # same barcode, different medicine: must stay separate
+            "ListMed Gamma,Medical,,500mg,Tablet,List Co,,LM-1,,1,1,4,3\n"
+        ).encode()
+        records, errors, _skipped = parse_rows(
+            read_upload("medicines.csv", data))
+        self.assertEqual(errors, [])
+        self.assertEqual(len(records), 5)
+        summary = apply_import(self.c, records)
+        self.c.commit()
+        self.assertEqual(summary["medicines_added"], 4)
+        self.assertEqual(summary["medicines_reused"], 1)
+        self.assertEqual(summary["units_added"], 25)
+        alpha = self.c.fetchall(
+            "SELECT * FROM medicines WHERE name='ListMed Alpha' "
+            "ORDER BY strength")
+        self.assertEqual(len(alpha), 2)  # strengths stay separate
+        self.assertTrue(all(m["med_type"] == "Vet" for m in alpha))
+        beta = self.c.fetchall(
+            "SELECT * FROM medicines WHERE name='ListMed Beta'")
+        self.assertEqual(len(beta), 1)
+        self.assertEqual(beta[0]["barcode"], "LB-9")  # updated, not dup
+        gamma = self.c.fetchone(
+            "SELECT * FROM medicines WHERE name='ListMed Gamma'")
+        self.assertEqual(gamma["med_type"], "Medical")
+        batch = self.c.fetchone(
+            "SELECT * FROM batches WHERE medicine_id=?", (beta[0]["id"],))
+        self.assertEqual(batch["batch_no"], "OPENING")
+        self.assertEqual(batch["expiry_date"], "")
+        self.assertEqual(money(batch["sale_price"]), 0)
+        self.assertEqual(batch["qty_units"], 7)
+        # No-expiry opening stock is sellable and sells after dated stock.
+        dated = self.batch(beta[0]["id"], "DATED", 30, 2, 10, 15)
+        self.c.commit()
+        self.assertEqual(available_qty(self.c, beta[0]["id"]), 9)
+        create_sale(self.c, [{"medicine_id": beta[0]["id"], "qty": 3,
+                              "unit": "unit"}])
+        self.c.commit()
+        self.assertEqual(self.qty(dated), 0)
+        self.assertEqual(self.qty(batch["id"]), 6)
+
+
+class TestSalesImport(Base):
+    def test_grouping_fefo_discount_paid_udhaar_customer_created(self):
+        med = self.medicine("ImpSale Med", pack=100, strip=10)
+        early = self.batch(med, "EARLY", 30, 15, 10, 20)
+        late = self.batch(med, "LATE", 300, 50, 10, 20)
+        med2 = self.medicine("ImpSale Med2")
+        self.batch(med2, "B1", 300, 50, 4, 8)
+        self.c.commit()
+        data = (
+            "Bill No,Date,Customer,Medicine,Qty,Unit,Price,Discount,Paid\n"
+            f"B1,{d(0)},Imp Customer,ImpSale Med,2,strip,70,10,100\n"
+            f"B1,{d(0)},Imp Customer,ImpSale Med2,5,tablet,8,,\n"
+        ).encode()
+        report = import_sales_file(self.c, "sales.csv", data,
+                                   created_by="admin")
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["bills_created"], 1)
+        self.assertEqual(report["rows_ok"], 2)
+        self.assertEqual(report["created_parties"], ["Imp Customer"])
+        # FEFO: 20 units = early 15 + late 5
+        self.assertEqual(self.qty(early), 0)
+        self.assertEqual(self.qty(late), 45)
+        sale = self.c.fetchone(
+            "SELECT * FROM sales WHERE invoice_no=?",
+            (report["invoices"][0],))
+        self.assertEqual(money(sale["subtotal"]), 180)   # 140 + 40
+        self.assertEqual(money(sale["discount_amount"]), 10)
+        self.assertEqual(money(sale["total"]), 170)
+        self.assertEqual(money(sale["paid"]), 100)
+        self.assertEqual(money(sale["due"]), 70)
+        cust = self.c.fetchone(
+            "SELECT id FROM customers WHERE name='Imp Customer'")
+        self.assertEqual(customer_balance(self.c, cust["id"]), 70)
+
+    def test_grouping_without_bill_no_and_walkin_full_paid(self):
+        med = self.medicine("ImpGroup Med")
+        self.batch(med, "B1", 300, 100, 5, 10)
+        self.c.commit()
+        data = (
+            "Date,Customer,Medicine,Qty,Price,Paid\n"
+            f"{d(0)},Group Cust,ImpGroup Med,2,10,15\n"
+            f"{d(0)},Group Cust,ImpGroup Med,1,10,\n"
+            f"{d(0)},,ImpGroup Med,3,10,\n"          # walk-in, blank paid
+            f"{d(-1)},Group Cust,ImpGroup Med,1,10,10\n"  # other date
+        ).encode()
+        report = import_sales_file(self.c, "sales.csv", data)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["bills_created"], 3)
+        cust = self.c.fetchone(
+            "SELECT id FROM customers WHERE name='Group Cust'")
+        # bill1 total 30 paid 15 due 15; bill3 due 0
+        self.assertEqual(customer_balance(self.c, cust["id"]), 15)
+
+    def test_unknown_medicine_row_error_rest_of_bill_imports(self):
+        med = self.medicine("ImpKnown Med")
+        self.batch(med, "B1", 300, 50, 5, 10)
+        self.c.commit()
+        data = (
+            "Bill No,Customer,Medicine,Qty,Price,Paid\n"
+            "B1,,ImpKnown Med,2,10,20\n"
+            "B1,,ImpGhost Med,1,10,\n"
+        ).encode()
+        report = import_sales_file(self.c, "sales.csv", data)
+        self.assertEqual(report["bills_created"], 1)
+        self.assertEqual(report["rows_ok"], 1)
+        self.assertEqual(len(report["errors"]), 1)
+        self.assertEqual(report["errors"][0][0], 3)
+        self.assertIn("not found", report["errors"][0][1])
+        self.assertIsNone(self.c.fetchone(
+            "SELECT id FROM medicines WHERE name='ImpGhost Med'"))
+
+    def test_insufficient_and_expired_bill_fails_other_bill_imports(self):
+        med = self.medicine("ImpStock Med")
+        batch = self.batch(med, "B1", 300, 5, 5, 10)
+        expired_med = self.medicine("ImpExpired Med")
+        self.batch(expired_med, "EXP", -5, 50, 5, 10)
+        self.c.commit()
+        data = (
+            "Bill No,Customer,Medicine,Qty,Price\n"
+            "B1,,ImpStock Med,99,10\n"
+            "B2,,ImpExpired Med,1,10\n"
+            "B3,,ImpStock Med,2,10\n"
+        ).encode()
+        report = import_sales_file(self.c, "sales.csv", data)
+        self.assertEqual(report["bills_created"], 1)
+        self.assertEqual(report["rows_ok"], 1)
+        reasons = " ".join(r for _row, r in report["errors"])
+        self.assertIn("Insufficient stock", reasons)
+        self.assertIn("expired", reasons)
+        self.assertEqual(self.qty(batch), 3)  # only B3 deducted
+
+    def test_duplicate_file_hash_guard_and_reimport(self):
+        med = self.medicine("ImpDup Med")
+        self.batch(med, "B1", 300, 50, 5, 10)
+        self.c.commit()
+        data = b"Customer,Medicine,Qty,Price\n,ImpDup Med,1,10\n"
+        first = import_sales_file(self.c, "sales.csv", data)
+        self.assertEqual(first["bills_created"], 1)
+        second = import_sales_file(self.c, "sales.csv", data)
+        self.assertIsNotNone(second["duplicate"])
+        self.assertEqual(second["bills_created"], 0)
+        third = import_sales_file(self.c, "sales.csv", data,
+                                  allow_duplicate=True)
+        self.assertEqual(third["bills_created"], 1)
+
+    def test_header_aliases_and_barcode_match(self):
+        med = self.medicine("ImpAlias Med")
+        self.c.execute("UPDATE medicines SET barcode='IMPBC1' WHERE id=?",
+                       (med,))
+        self.batch(med, "B1", 300, 50, 5, 10)
+        self.c.commit()
+        data = (
+            "Invoice,Sale Date,Party,Item,Quantity,Unit,Rate,Less,"
+            "Cash Received\n"
+            f"A1,{d(0)},Alias Cust,IMPBC1,2,tablet,10,5,10\n"
+        ).encode()
+        report = import_sales_file(self.c, "sales.csv", data)
+        self.assertEqual(report["errors"], [])
+        sale = self.c.fetchone(
+            "SELECT * FROM sales WHERE invoice_no=?",
+            (report["invoices"][0],))
+        self.assertEqual(money(sale["total"]), 15)
+        self.assertEqual(money(sale["due"]), 5)
+
+    def test_xlsx_template_and_example_skip(self):
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(sales_template_xlsx()))
+        self.assertIn("Sales", wb.sheetnames)
+        self.assertIn("Instructions", wb.sheetnames)
+        headers = [c.value for c in wb["Sales"][1]]
+        self.assertEqual(headers[3], "Medicine")
+        med = self.medicine("ImpXlsx Med")
+        self.batch(med, "B1", 300, 50, 5, 10)
+        self.c.commit()
+        wb2 = openpyxl.Workbook()
+        ws = wb2.active
+        ws.title = "Sales"
+        ws.append(headers)
+        ws.append(["E1", d(0), "", "EXAMPLE - ImpXlsx Med", 1, "tablet",
+                   10, None, None])
+        ws.append(["E2", d(0), "", "ImpXlsx Med", 2, "tablet", 10,
+                   None, None])
+        buf = io.BytesIO()
+        wb2.save(buf)
+        report = import_sales_file(self.c, "sales.xlsx", buf.getvalue())
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["skipped_example"], 1)
+        self.assertEqual(report["bills_created"], 1)
+        self.assertEqual(report["rows_ok"], 1)
+
+
+class TestPurchasesImport(Base):
+    def test_batch_ledger_paid_new_supplier_and_medicine(self):
+        existing = self.medicine("ImpPur Existing")
+        self.c.commit()
+        data = (
+            "Bill No,Date,Supplier,Medicine,Qty,Purchase Price,"
+            "Sale Price,Batch,Expiry,Paid\n"
+            f"P1,{d(0)},Imp Supplier,ImpPur NewMed,100,5,8,NB-1,"
+            f"{d(365)},300\n"
+            f"P1,{d(0)},Imp Supplier,ImpPur Existing,50,10,15,EB-1,"
+            f"{d(365)},\n"
+        ).encode()
+        report = import_purchases_file(self.c, "purchases.csv", data,
+                                       created_by="admin")
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["bills_created"], 1)
+        self.assertEqual(report["created_parties"], ["Imp Supplier"])
+        self.assertEqual(report["created_medicines"], ["ImpPur NewMed"])
+        new_med = self.c.fetchone(
+            "SELECT * FROM medicines WHERE name='ImpPur NewMed'")
+        self.assertEqual(new_med["med_type"], "Medical")
+        batch = self.c.fetchone(
+            "SELECT * FROM batches WHERE medicine_id=?", (new_med["id"],))
+        self.assertEqual(batch["qty_units"], 100)
+        self.assertEqual(batch["batch_no"], "NB-1")
+        self.assertEqual(str(batch["expiry_date"])[:10], d(365))
+        self.assertEqual(money(batch["purchase_price"]), 5)
+        self.assertEqual(money(batch["sale_price"]), 8)
+        purchase = self.c.fetchone(
+            "SELECT * FROM purchases WHERE invoice_no=?",
+            (report["invoices"][0],))
+        self.assertEqual(money(purchase["total"]), 1000)  # 500 + 500
+        self.assertEqual(money(purchase["paid"]), 300)
+        sup = self.c.fetchone(
+            "SELECT id FROM suppliers WHERE name='Imp Supplier'")
+        self.assertEqual(supplier_balance(self.c, sup["id"]), 700)
+        ledger = supplier_ledger(self.c, sup["id"])
+        self.assertEqual(ledger["summary"]["total_purchased"], 1000)
+        self.assertEqual(ledger["summary"]["total_paid"], 300)
+        self.assertEqual(ledger["summary"]["balance"], 700)
+
+    def test_grouping_defaults_and_duplicate_guard(self):
+        data = (
+            "Date,Supplier,Medicine,Qty,Purchase Price,Expiry\n"
+            f"{d(0)},Imp Supplier Two,ImpPur DefaultMed,10,20,{d(200)}\n"
+            f"{d(0)},Imp Supplier Two,ImpPur DefaultMed,5,20,{d(200)}\n"
+        ).encode()
+        report = import_purchases_file(self.c, "purchases.csv", data)
+        self.assertEqual(report["errors"], [])
+        self.assertEqual(report["bills_created"], 1)  # date+supplier group
+        batch = self.c.fetchone(
+            "SELECT b.* FROM batches b JOIN medicines m "
+            "ON m.id=b.medicine_id WHERE m.name='ImpPur DefaultMed'")
+        self.assertEqual(batch["qty_units"], 15)
+        self.assertEqual(batch["batch_no"], "IMP-" + d(0).replace("-", ""))
+        self.assertEqual(money(batch["sale_price"]), 20)  # blank = cost
+        sup = self.c.fetchone(
+            "SELECT id FROM suppliers WHERE name='Imp Supplier Two'")
+        self.assertEqual(supplier_balance(self.c, sup["id"]), 300)
+        again = import_purchases_file(self.c, "purchases.csv", data)
+        self.assertIsNotNone(again["duplicate"])
+        self.assertEqual(again["bills_created"], 0)
+
+    def test_row_error_and_paid_over_total_bill_fails(self):
+        data = (
+            "Bill No,Supplier,Medicine,Qty,Purchase Price,Expiry,Paid\n"
+            f"P1,Imp Supplier Three,ImpPur RowMed,10,10,{d(200)},50\n"
+            "P1,Imp Supplier Three,ImpPur NoExpiryMed,10,10,,\n"
+            f"P2,Imp Supplier Three,ImpPur RowMed,1,10,{d(200)},999\n"
+        ).encode()
+        report = import_purchases_file(self.c, "purchases.csv", data)
+        self.assertEqual(report["bills_created"], 1)
+        self.assertEqual(report["rows_ok"], 1)
+        reasons = " ".join(r for _row, r in report["errors"])
+        self.assertIn("Expiry is required", reasons)
+        self.assertIn("Paid amount", reasons)
+
+
+class TestBillEdit(Base):
+    def _customer(self, name):
+        return self.c.insert(
+            "INSERT INTO customers (name, opening_balance, created_at) "
+            "VALUES (?,?,?)", (name, 0, now_iso()))
+
+    def test_price_less_qty_change_stock_and_balance(self):
+        med = self.medicine("Edit Med")
+        batch = self.batch(med, "B1", 300, 50, 10, 20)
+        cust = self._customer("Edit Customer")
+        sale_id = create_sale(
+            self.c, [{"medicine_id": med, "qty": 10, "unit": "unit"}],
+            customer_id=cust, paid=200, created_by="cashier")
+        self.c.commit()
+        invoice = self.c.fetchone(
+            "SELECT invoice_no FROM sales WHERE id=?",
+            (sale_id,))["invoice_no"]
+        self.assertEqual(self.qty(batch), 40)
+        # Price less 20 -> 15, qty 10 -> 6, paid 200 -> 50 (udhaar 40)
+        update_sale(self.c, sale_id,
+                    [{"medicine_id": med, "qty_units": 6, "price": 15}],
+                    customer_id=cust, paid=50, edited_by="cashier")
+        self.c.commit()
+        sale = self.c.fetchone("SELECT * FROM sales WHERE id=?", (sale_id,))
+        self.assertEqual(sale["invoice_no"], invoice)
+        self.assertEqual(money(sale["subtotal"]), 90)
+        self.assertEqual(money(sale["total"]), 90)
+        self.assertEqual(money(sale["due"]), 40)
+        self.assertEqual(money(sale["cogs"]), 60)
+        self.assertEqual(sale["edited_by"], "cashier")
+        self.assertTrue(sale["edited_at"])
+        self.assertEqual(self.qty(batch), 44)  # 4 units back in stock
+        self.assertEqual(customer_balance(self.c, cust), 40)
+
+    def test_add_and_remove_item(self):
+        med_a = self.medicine("Edit AddA")
+        batch_a = self.batch(med_a, "B1", 300, 50, 5, 10)
+        med_b = self.medicine("Edit AddB")
+        batch_b = self.batch(med_b, "B1", 300, 50, 5, 10)
+        med_c = self.medicine("Edit AddC")
+        batch_c = self.batch(med_c, "B1", 300, 50, 6, 12)
+        sale_id = create_sale(self.c, [
+            {"medicine_id": med_a, "qty": 5, "unit": "unit"},
+            {"medicine_id": med_b, "qty": 5, "unit": "unit"}], paid=100)
+        self.c.commit()
+        update_sale(self.c, sale_id, [
+            {"medicine_id": med_a, "qty_units": 5, "price": 9},
+            {"medicine_id": med_c, "qty_units": 2, "price": 12}],
+            paid=69, edited_by="admin")
+        self.c.commit()
+        self.assertEqual(self.qty(batch_a), 45)
+        self.assertEqual(self.qty(batch_b), 50)   # removed: fully back
+        self.assertEqual(self.qty(batch_c), 48)   # added: deducted
+        sale = self.c.fetchone("SELECT * FROM sales WHERE id=?", (sale_id,))
+        self.assertEqual(money(sale["total"]), 69)
+        items = self.c.fetchall(
+            "SELECT medicine_id FROM sale_items WHERE sale_id=? "
+            "ORDER BY medicine_id", (sale_id,))
+        self.assertEqual([i["medicine_id"] for i in items],
+                         sorted([med_a, med_c]))
+
+    def test_edit_blocked_with_returns(self):
+        med = self.medicine("Edit ReturnMed")
+        batch = self.batch(med, "B1", 300, 50, 5, 10)
+        sale_id = create_sale(
+            self.c, [{"medicine_id": med, "qty": 5, "unit": "unit"}],
+            paid=50)
+        item = self.c.fetchone(
+            "SELECT id FROM sale_items WHERE sale_id=?", (sale_id,))
+        create_return(self.c, sale_id,
+                      [{"sale_item_id": item["id"], "qty_units": 1}])
+        self.c.commit()
+        qty_before = self.qty(batch)
+        with self.assertRaises(SaleError) as ctx:
+            update_sale(self.c, sale_id,
+                        [{"medicine_id": med, "qty_units": 4, "price": 9}],
+                        paid=36, edited_by="cashier")
+        self.c.rollback()
+        self.assertIn("return", str(ctx.exception))
+        sale = self.c.fetchone("SELECT * FROM sales WHERE id=?", (sale_id,))
+        self.assertEqual(money(sale["total"]), 50)
+        self.assertEqual(self.qty(batch), qty_before)
+
+    def test_insufficient_stock_blocks_nothing_changed(self):
+        med = self.medicine("Edit StockMed")
+        batch = self.batch(med, "B1", 300, 8, 5, 10)
+        sale_id = create_sale(
+            self.c, [{"medicine_id": med, "qty": 5, "unit": "unit"}],
+            paid=50)
+        self.c.commit()
+        with self.assertRaises(SaleError):
+            update_sale(self.c, sale_id,
+                        [{"medicine_id": med, "qty_units": 99,
+                          "price": 10}], paid=990, edited_by="cashier")
+        self.c.rollback()
+        sale = self.c.fetchone("SELECT * FROM sales WHERE id=?", (sale_id,))
+        self.assertEqual(money(sale["total"]), 50)
+        self.assertEqual(self.qty(batch), 3)
+        items = self.c.fetchall(
+            "SELECT qty_units FROM sale_items WHERE sale_id=?", (sale_id,))
+        self.assertEqual(sum(i["qty_units"] for i in items), 5)
+
+
+class TestImportAndEditRoutes(unittest.TestCase):
+    def login(self, client, username="admin", password="admin123"):
+        return client.post("/login", data={"username": username,
+                                           "password": password})
+
+    def test_cashier_cannot_import_but_can_edit_bill(self):
+        client = app.test_client()
+        self.login(client, "cashier", "cashier123")
+        self.assertEqual(client.get("/sales/import").status_code, 403)
+        self.assertEqual(client.get("/purchases/import").status_code, 403)
+        self.assertEqual(
+            client.get("/sales/import/template.xlsx").status_code, 403)
+        self.assertEqual(
+            client.get("/purchases/import/template.xlsx").status_code, 403)
+        meds = client.get("/api/medicines/search?q=Panadol").get_json()
+        res = client.post("/pos/checkout", json={
+            "items": [{"medicine_id": meds[0]["id"], "qty": 2,
+                       "unit": "unit"}], "paid": 100})
+        data = res.get_json()
+        self.assertTrue(data["ok"], data)
+        page = client.get(f"/sales/{data['sale_id']}/edit")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"Edit Bill", page.data)
+        # Price less at the counter: 2 units at Rs 1 each, paid in full.
+        res = client.post(f"/sales/{data['sale_id']}/edit", data={
+            "medicine_id": [str(meds[0]["id"])], "qty_units": ["2"],
+            "price": ["1.00"], "customer_id": "",
+            "discount_type": "amount", "discount_value": "0",
+            "paid": "2.00"})
+        self.assertEqual(res.status_code, 302)
+        receipt = client.get(data["receipt_url"])
+        self.assertIn(b"Rs 2.00", receipt.data)
+        self.assertIn(b"edited by cashier", receipt.data)
+
+    def test_admin_import_pages_templates_and_upload(self):
+        client = app.test_client()
+        self.login(client)
+        self.assertEqual(client.get("/sales/import").status_code, 200)
+        self.assertEqual(client.get("/purchases/import").status_code, 200)
+        for url, filename in (
+                ("/sales/import/template.xlsx",
+                 "Sales-Import-Template.xlsx"),
+                ("/purchases/import/template.xlsx",
+                 "Purchases-Import-Template.xlsx")):
+            res = client.get(url)
+            self.assertEqual(res.status_code, 200)
+            self.assertIn(filename, res.headers["Content-Disposition"])
+            self.assertTrue(res.data.startswith(b"PK"))  # xlsx zip
+        sales_page = client.get("/sales")
+        self.assertIn(b"Import Sales (Excel)", sales_page.data)
+        purchases_page = client.get("/purchases")
+        self.assertIn(b"Import Purchases (Excel)", purchases_page.data)
+        csv_data = (b"Customer,Medicine,Qty,Price,Paid\n"
+                    b",Panadol Extra,1,3.50,3.50\n")
+        res = client.post(
+            "/sales/import",
+            data={"file": (io.BytesIO(csv_data), "route-sales.csv")},
+            content_type="multipart/form-data")
+        self.assertIn(b"Import Report", res.data)
+        self.assertIn(b"Bills Created", res.data)
+        # Same file again: duplicate guard, then explicit re-import.
+        res = client.post(
+            "/sales/import",
+            data={"file": (io.BytesIO(csv_data), "route-sales.csv")},
+            content_type="multipart/form-data")
+        self.assertIn(b"already imported", res.data)
+        res = client.post(
+            "/sales/import",
+            data={"file": (io.BytesIO(csv_data), "route-sales.csv"),
+                  "allow_duplicate": "1"},
+            content_type="multipart/form-data")
+        self.assertIn(b"Import Report", res.data)
+        self.assertIn(b"Edit Bill", client.get("/sales").data)

@@ -6,11 +6,13 @@
 {% else %}@page{margin:0}{# exact 80mm x measured-height injected by JS/shell at print time; "80mm + auto" is invalid and dropped #}
 {% endif %}</style>{% endblock %}
 {% block content %}
-<div class="page-head no-print"><div><h2>Receipt</h2><p>{{ sale.invoice_no }}</p></div>
+<div class="page-head no-print"><div><h2>Receipt</h2><p>{{ sale.invoice_no }}
+{% if sale.edited_at %}· edited by {{ sale.edited_by }} at {{ sale.edited_at }}{% endif %}</p></div>
 <div>
   <a class="btn secondary" href="{{ url_for('receipt', sale_id=sale.id, style='thermal') }}">80mm Thermal</a>
   <a class="btn secondary" href="{{ url_for('receipt', sale_id=sale.id, style='a4') }}">A4</a>
   <button class="btn" id="print-again" onclick="window.print()">{{ icon('printer', 16) }} Print Again</button>
+  <a class="btn secondary" href="{{ url_for('sale_edit', sale_id=sale.id) }}">{{ icon('pencil', 16) }} Edit Bill</a>
   <a class="btn secondary" href="{{ url_for('returns', invoice=sale.invoice_no) }}">{{ icon('undo-2', 16) }} Return Items</a>
   <a class="btn secondary" href="{{ url_for('pos') }}">{{ icon('shopping-cart', 16) }} Back to POS</a>
 </div></div>

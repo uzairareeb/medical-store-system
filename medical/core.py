@@ -95,28 +95,35 @@ def unit_multiplier(medicine, unit_label):
 
 
 def available_qty(conn, medicine_id, on=None):
+    """Sellable units: non-expired batches plus no-expiry ('') opening
+    stock from a price/expiry-less medicines list import."""
     on = on or today_iso()
     row = conn.fetchone(
         "SELECT COALESCE(SUM(qty_units),0) AS q FROM batches "
-        "WHERE medicine_id=? AND qty_units>0 AND expiry_date>=?",
+        "WHERE medicine_id=? AND qty_units>0 "
+        "AND (expiry_date='' OR expiry_date>=?)",
         (medicine_id, on))
     return int(row["q"] or 0)
 
 
 def plan_fefo(conn, medicine_id, qty_units, on=None):
-    """Return [(batch_row, take_qty)] earliest-expiry first, non-expired only.
-    Raises SaleError if insufficient sellable stock."""
+    """Return [(batch_row, take_qty)] earliest-expiry first, non-expired
+    only; no-expiry opening stock sells last. Raises SaleError if
+    insufficient sellable stock."""
     on = on or today_iso()
     batches = conn.fetchall(
-        "SELECT * FROM batches WHERE medicine_id=? AND qty_units>0 AND expiry_date>=? "
-        "ORDER BY expiry_date ASC, id ASC", (medicine_id, on))
+        "SELECT * FROM batches WHERE medicine_id=? AND qty_units>0 "
+        "AND (expiry_date='' OR expiry_date>=?) "
+        "ORDER BY CASE WHEN expiry_date='' THEN 1 ELSE 0 END, "
+        "expiry_date ASC, id ASC", (medicine_id, on))
     total = sum(int(b["qty_units"]) for b in batches)
     if total < qty_units:
         med = conn.fetchone("SELECT name FROM medicines WHERE id=?", (medicine_id,))
         name = med["name"] if med else f"Medicine #{medicine_id}"
         expired = conn.fetchone(
             "SELECT COALESCE(SUM(qty_units),0) AS q FROM batches "
-            "WHERE medicine_id=? AND qty_units>0 AND expiry_date<?", (medicine_id, on))
+            "WHERE medicine_id=? AND qty_units>0 AND expiry_date<>'' "
+            "AND expiry_date<?", (medicine_id, on))
         extra = ""
         if int(expired["q"] or 0) > 0:
             extra = f" ({int(expired['q'])} units are expired and cannot be sold.)"
@@ -132,52 +139,8 @@ def plan_fefo(conn, medicine_id, qty_units, on=None):
     return plan
 
 
-def create_sale(conn, items, customer_id=None, discount_type="amount",
-                discount_value=0, paid=None, created_by="", sale_date=None):
-    """items: [{medicine_id, qty (in chosen unit), unit: unit|strip|pack}]
-    Returns sale id. Raises SaleError with a user-facing message."""
-    sale_date = sale_date or today_iso()
-    if not items:
-        raise SaleError("Cart is empty.")
-    # Merge duplicate medicine+unit lines
-    merged = {}
-    for it in items:
-        try:
-            mid = int(it["medicine_id"])
-            qty = int(it["qty"])
-        except (KeyError, TypeError, ValueError):
-            raise SaleError("Invalid cart item.")
-        unit = (it.get("unit") or "unit").lower()
-        if unit not in ("unit", "strip", "pack"):
-            raise SaleError("Invalid unit selection.")
-        if qty <= 0:
-            raise SaleError("Quantity must be greater than zero.")
-        key = (mid, unit)
-        merged[key] = merged.get(key, 0) + qty
-
-    # Plan allocations per medicine (FEFO), remembering unit split for display
-    plans = {}          # medicine_id -> [(batch, take)]
-    unit_info = {}      # medicine_id -> (label, total_unit_qty)
-    subtotal = 0.0
-    cogs = 0.0
-    for (mid, unit), qty in merged.items():
-        med = conn.fetchone("SELECT * FROM medicines WHERE id=? AND active=1", (mid,))
-        if not med:
-            raise SaleError("A medicine in the cart no longer exists.")
-        units = qty * unit_multiplier(med, unit)
-        # If same medicine appears in two units, plan the combined quantity once
-        prev_units = unit_info.get(mid, (unit, 0))[1]
-        total_units = prev_units + units
-        plan = plan_fefo(conn, mid, total_units, on=sale_date)
-        plans[mid] = plan
-        label = unit if prev_units == 0 else "unit"
-        unit_info[mid] = (label, total_units)
-    for mid, plan in plans.items():
-        for batch, take in plan:
-            subtotal += take * money(batch["sale_price"])
-            cogs += take * money(batch["purchase_price"])
-    subtotal, cogs = money(subtotal), money(cogs)
-
+def _discount_total(subtotal, discount_type, discount_value):
+    """Validate discount; return (type, value, amount, total)."""
     discount_value = money(discount_value)
     if discount_value < 0:
         raise SaleError("Discount cannot be negative.")
@@ -190,8 +153,12 @@ def create_sale(conn, items, customer_id=None, discount_type="amount",
         discount_amount = discount_value
     if discount_amount > subtotal:
         raise SaleError("Discount cannot exceed the bill total.")
-    total = money(subtotal - discount_amount)
+    return (discount_type, discount_value, discount_amount,
+            money(subtotal - discount_amount))
 
+
+def _paid_due(conn, total, paid, customer_id, allow_inactive_customer=False):
+    """Validate paid/udhaar; return (paid, due). Walk-in must pay in full."""
     if paid is None:
         paid = total
     paid = money(paid)
@@ -200,14 +167,109 @@ def create_sale(conn, items, customer_id=None, discount_type="amount",
     if paid > total:
         paid = total  # change is handled at counter; record only bill amount
     due = money(total - paid)
-    if due > 0:
-        if not customer_id:
-            raise SaleError(
-                "Walk-in customer must pay in full. Select a customer to record udhaar.")
-        cust = conn.fetchone("SELECT id FROM customers WHERE id=? AND active=1",
+    if customer_id:
+        cust = conn.fetchone("SELECT id, active FROM customers WHERE id=?",
                              (int(customer_id),))
-        if not cust:
+        if not cust or (not cust["active"] and not allow_inactive_customer):
             raise SaleError("Selected customer not found.")
+    elif due > 0:
+        raise SaleError(
+            "Walk-in customer must pay in full. Select a customer to record udhaar.")
+    return paid, due
+
+
+def create_sale(conn, items, customer_id=None, discount_type="amount",
+                discount_value=0, paid=None, created_by="", sale_date=None):
+    """items: [{medicine_id, qty (in chosen unit), unit: unit|strip|pack,
+    unit_price (optional, price per chosen unit; default = batch sale price)}]
+    Returns sale id. Raises SaleError with a user-facing message.
+    Stock is deducted FEFO as of sale_date; expired stock never sells."""
+    sale_date = sale_date or today_iso()
+    if not items:
+        raise SaleError("Cart is empty.")
+    # Merge duplicate medicine+unit+price lines
+    merged = {}
+    order = []
+    for it in items:
+        try:
+            mid = int(it["medicine_id"])
+            qty = int(it["qty"])
+        except (KeyError, TypeError, ValueError):
+            raise SaleError("Invalid cart item.")
+        unit = (it.get("unit") or "unit").lower()
+        if unit not in ("unit", "strip", "pack"):
+            raise SaleError("Invalid unit selection.")
+        if qty <= 0:
+            raise SaleError("Quantity must be greater than zero.")
+        unit_price = it.get("unit_price")
+        if unit_price is not None:
+            unit_price = money(unit_price)
+            if unit_price < 0:
+                raise SaleError("Price cannot be negative.")
+        key = (mid, unit, unit_price)
+        if key not in merged:
+            order.append(key)
+        merged[key] = merged.get(key, 0) + qty
+
+    # Resolve medicines, convert to smallest units, plan FEFO per medicine
+    meds = {}
+    lines = []          # {mid, unit, qty, units, unit_price, label}
+    need = {}           # medicine_id -> total smallest units
+    for mid, unit, unit_price in order:
+        qty = merged[(mid, unit, unit_price)]
+        if mid not in meds:
+            med = conn.fetchone(
+                "SELECT * FROM medicines WHERE id=? AND active=1", (mid,))
+            if not med:
+                raise SaleError("A medicine in the cart no longer exists.")
+            meds[mid] = med
+        units = qty * unit_multiplier(meds[mid], unit)
+        lines.append({"mid": mid, "unit": unit, "qty": qty, "units": units,
+                      "unit_price": unit_price})
+        need[mid] = need.get(mid, 0) + units
+    plans = {mid: plan_fefo(conn, mid, units, on=sale_date)
+             for mid, units in need.items()}
+
+    # Allocate FEFO batches to lines (in line order); price each allocation
+    allocations = []    # (mid, batch, take, sale_price_per_unit, line_total)
+    subtotal = 0.0
+    cogs = 0.0
+    pools = {mid: [[batch, take] for batch, take in plan]
+             for mid, plan in plans.items()}
+    for line in lines:
+        mid, remaining = line["mid"], line["units"]
+        mult = unit_multiplier(meds[mid], line["unit"])
+        exact_total = (money(line["qty"] * line["unit_price"])
+                       if line["unit_price"] is not None else None)
+        line_allocs = []
+        while remaining > 0:
+            batch, avail = pools[mid][0]
+            take = min(avail, remaining)
+            if line["unit_price"] is not None:
+                price = money(line["unit_price"] / mult)
+            else:
+                price = money(batch["sale_price"])
+            line_allocs.append([mid, batch, take, price,
+                                money(take * price), line["unit"]])
+            pools[mid][0][1] -= take
+            if pools[mid][0][1] <= 0:
+                pools[mid].pop(0)
+            remaining -= take
+        if exact_total is not None and line_allocs:
+            # Keep the entered line total exact even if price/unit does
+            # not divide cleanly (e.g. Rs 100 per strip of 3).
+            drift = money(exact_total
+                          - sum(a[4] for a in line_allocs))
+            line_allocs[-1][4] = money(line_allocs[-1][4] + drift)
+        for alloc in line_allocs:
+            subtotal += alloc[4]
+            cogs += alloc[2] * money(alloc[1]["purchase_price"])
+            allocations.append(alloc)
+    subtotal, cogs = money(subtotal), money(cogs)
+
+    discount_type, discount_value, discount_amount, total = _discount_total(
+        subtotal, discount_type, discount_value)
+    paid, due = _paid_due(conn, total, paid, customer_id)
 
     sale_id = conn.insert(
         "INSERT INTO sales (customer_id, sale_date, subtotal, discount_type, "
@@ -219,20 +281,141 @@ def create_sale(conn, items, customer_id=None, discount_type="amount",
     invoice_no = "INV-{}-{:04d}".format(sale_date.replace("-", ""), sale_id)
     conn.execute("UPDATE sales SET invoice_no=? WHERE id=?", (invoice_no, sale_id))
 
-    for mid, plan in plans.items():
-        label, _units = unit_info[mid]
-        for batch, take in plan:
+    for mid, batch, take, price, line_total, label in allocations:
+        conn.execute("UPDATE batches SET qty_units=qty_units-? WHERE id=?",
+                     (take, batch["id"]))
+        conn.execute(
+            "INSERT INTO sale_items (sale_id, medicine_id, batch_id, qty_units, "
+            "unit_label, unit_qty, sale_price, line_total, cogs) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (sale_id, mid, batch["id"], take, label, take, price, line_total,
+             money(take * money(batch["purchase_price"]))))
+    return sale_id
+
+
+def update_sale(conn, sale_id, items, customer_id=None,
+                discount_type="amount", discount_value=0, paid=None,
+                edited_by=""):
+    """Edit an existing bill (price less / qty / add / remove item).
+
+    items: [{medicine_id, qty_units (smallest units), price (per unit)}]
+    Stock is reconciled exactly: old quantities return to their original
+    batches, new quantities are deducted FEFO as of the bill's sale_date.
+    Totals, profit (cogs) and the customer balance (computed from due)
+    follow automatically. Invoice number and sale date never change.
+    Blocked when sale returns exist on the bill. All validation happens
+    before any write, so a blocked edit changes nothing; the caller
+    still commits/rolls back as one transaction."""
+    sale = conn.fetchone("SELECT * FROM sales WHERE id=?", (int(sale_id),))
+    if not sale:
+        raise SaleError("Sale not found.")
+    returns = conn.fetchone(
+        "SELECT COUNT(*) AS n FROM sale_returns WHERE sale_id=?",
+        (int(sale_id),))
+    if int(returns["n"] or 0) > 0:
+        raise SaleError(
+            "This bill cannot be edited because a sale return has already "
+            "been recorded against it. Nothing was changed.")
+    if not items:
+        raise SaleError("The bill must have at least one item. "
+                        "Nothing was changed.")
+
+    merged, order = {}, []
+    for it in items:
+        try:
+            mid = int(it["medicine_id"])
+            qty = int(it["qty_units"])
+            price = money(it["price"])
+        except (KeyError, TypeError, ValueError):
+            raise SaleError("Invalid bill item. Nothing was changed.")
+        if qty <= 0:
+            raise SaleError("Quantity must be greater than zero. "
+                            "Nothing was changed.")
+        if price < 0:
+            raise SaleError("Price cannot be negative. Nothing was changed.")
+        key = (mid, price)
+        if key not in merged:
+            order.append(key)
+        merged[key] = merged.get(key, 0) + qty
+
+    need = {}
+    for mid, _price in order:
+        if not conn.fetchone("SELECT id FROM medicines WHERE id=?", (mid,)):
+            raise SaleError("A medicine on this bill no longer exists. "
+                            "Nothing was changed.")
+        need[mid] = need.get(mid, 0) + merged[(mid, _price)]
+    subtotal = money(sum(merged[key] * key[1] for key in order))
+    discount_type, discount_value, discount_amount, total = _discount_total(
+        subtotal, discount_type, discount_value)
+    paid, due = _paid_due(conn, total, paid, customer_id,
+                          allow_inactive_customer=True)
+
+    old_items = conn.fetchall(
+        "SELECT * FROM sale_items WHERE sale_id=? ORDER BY id",
+        (int(sale_id),))
+    # Pre-check stock including the quantities this bill will return, so
+    # an insufficient-stock edit is blocked before anything is written.
+    returned = {}
+    for it in old_items:
+        batch = conn.fetchone("SELECT * FROM batches WHERE id=?",
+                              (it["batch_id"],))
+        if not batch:
+            raise SaleError(
+                "The original stock batch for an item on this bill no "
+                "longer exists, so it cannot be edited safely. "
+                "Nothing was changed.")
+        expiry = str(batch["expiry_date"] or "")[:10]
+        if not expiry or expiry >= str(sale["sale_date"])[:10]:
+            returned[it["medicine_id"]] = (returned.get(it["medicine_id"], 0)
+                                           + int(it["qty_units"]))
+    for mid, units in need.items():
+        available = available_qty(conn, mid, on=str(sale["sale_date"])[:10]) \
+            + returned.get(mid, 0)
+        if units > available:
+            med = conn.fetchone("SELECT name FROM medicines WHERE id=?",
+                                (mid,))
+            raise SaleError(
+                f"Insufficient stock for {med['name'] if med else 'medicine'}: "
+                f"need {units}, available {available} (including this "
+                "bill's own returned quantity). Nothing was changed.")
+
+    # ---- apply: return old, deduct new FEFO, rewrite items + totals ----
+    for it in old_items:
+        conn.execute("UPDATE batches SET qty_units=qty_units+? WHERE id=?",
+                     (int(it["qty_units"]), it["batch_id"]))
+    conn.execute("DELETE FROM sale_items WHERE sale_id=?", (int(sale_id),))
+    pools = {mid: [[batch, take] for batch, take in
+                   plan_fefo(conn, mid, units,
+                             on=str(sale["sale_date"])[:10])]
+             for mid, units in need.items()}
+    cogs = 0.0
+    for mid, price in order:
+        remaining = merged[(mid, price)]
+        while remaining > 0:
+            batch, avail = pools[mid][0]
+            take = min(avail, remaining)
             conn.execute("UPDATE batches SET qty_units=qty_units-? WHERE id=?",
                          (take, batch["id"]))
             conn.execute(
-                "INSERT INTO sale_items (sale_id, medicine_id, batch_id, qty_units, "
-                "unit_label, unit_qty, sale_price, line_total, cogs) "
-                "VALUES (?,?,?,?,?,?,?,?,?)",
-                (sale_id, mid, batch["id"], take, label,
-                 take, money(batch["sale_price"]),
-                 money(take * money(batch["sale_price"])),
+                "INSERT INTO sale_items (sale_id, medicine_id, batch_id, "
+                "qty_units, unit_label, unit_qty, sale_price, line_total, "
+                "cogs) VALUES (?,?,?,?,?,?,?,?,?)",
+                (int(sale_id), mid, batch["id"], take, "unit", take, price,
+                 money(take * price),
                  money(take * money(batch["purchase_price"]))))
-    return sale_id
+            cogs += take * money(batch["purchase_price"])
+            pools[mid][0][1] -= take
+            if pools[mid][0][1] <= 0:
+                pools[mid].pop(0)
+            remaining -= take
+    conn.execute(
+        "UPDATE sales SET customer_id=?, subtotal=?, discount_type=?, "
+        "discount_value=?, discount_amount=?, total=?, paid=?, due=?, "
+        "cogs=?, edited_at=?, edited_by=? WHERE id=?",
+        (int(customer_id) if customer_id else None, subtotal, discount_type,
+         discount_value, discount_amount, total, paid, due, money(cogs),
+         now_iso(), edited_by, int(sale_id)))
+    return int(sale_id)
 
 
 def _clean_purchase(conn, supplier_id, items, paid, allow_supplier_id=None):

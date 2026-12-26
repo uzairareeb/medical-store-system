@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% set is_sales = kind == 'sales' %}
+{% block title %}{{ 'Import Sales' if is_sales else 'Import Purchases' }}{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  <h2>{{ icon('upload', 22) }} {{ 'Import Sales' if is_sales else 'Import Purchases' }}</h2>
+  <p>{% if is_sales %}Excel file dein — sales automatic dal jayengi, stock FEFO se kam ho jayega
+     {% else %}Excel file dein — purchases automatic dal jayengi, stock aur supplier ledger update ho jayega{% endif %}</p></div>
+  <a class="btn secondary" href="{{ url_for('sales' if is_sales else 'purchases') }}">
+    {{ icon('arrow-left', 15) }} {{ 'Sales' if is_sales else 'Purchases' }}</a>
+</div>
+
+{% if report and report.duplicate %}
+<div class="card import-warn">
+  <h3>{{ icon('triangle-alert', 17) }} This file was already imported</h3>
+  <p class="muted">“{{ report.duplicate.filename }}” was imported on
+    {{ report.duplicate.imported_at }}{% if report.duplicate.imported_by %}
+    by {{ report.duplicate.imported_by }}{% endif %}
+    ({{ report.duplicate.bills_created }} bill(s) created).
+    Nothing was imported now, so no sale/purchase is doubled.
+    If you really want to import the same file again, choose the file
+    below, tick <b>“Import again anyway”</b> and press Import.</p>
+</div>
+{% endif %}
+
+{% if report and not report.duplicate %}
+<div class="card">
+  <h3>{{ icon('clipboard-list', 17) }} Import Report</h3>
+  <div class="grid stats import-stats">
+    <div class="stat"><div class="label">Bills Created</div>
+      <div class="value">{{ report.bills_created }}</div></div>
+    <div class="stat"><div class="label">Rows Imported</div>
+      <div class="value">{{ report.rows_ok }}</div></div>
+    <div class="stat {{ 'alert' if report.rows_failed }}"><div class="label">Rows With Problems</div>
+      <div class="value">{{ report.rows_failed }}</div></div>
+    {% if report.skipped_example %}
+    <div class="stat"><div class="label">EXAMPLE Rows Skipped</div>
+      <div class="value">{{ report.skipped_example }}</div></div>
+    {% endif %}
+  </div>
+  {% if report.invoices %}
+  <p class="muted"><b>New bills:</b> {{ report.invoices|join(', ') }}</p>
+  {% endif %}
+  {% if report.created_parties %}
+  <p class="muted"><b>New {{ 'customer(s)' if is_sales else 'supplier(s)' }} created:</b>
+    {{ report.created_parties|join(', ') }}</p>
+  {% endif %}
+  {% if report.created_medicines %}
+  <p class="muted"><b>New medicine(s) created</b> (type Medical — change on
+    Medicines page if Vet): {{ report.created_medicines|join(', ') }}</p>
+  {% endif %}
+  {% if report.errors %}
+  <h3 style="margin-top:16px">{{ icon('triangle-alert', 17) }} Problems — fix these rows and import them again</h3>
+  <table class="report-table"><tr><th>Row</th><th>Problem</th></tr>
+    {% for row_no, reason in report.errors %}
+    <tr><td>{{ row_no if row_no else '—' }}</td><td>{{ reason }}</td></tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+</div>
+{% endif %}
+
+<div class="card">
+  <h3>{{ icon('upload', 17) }} Upload Excel / CSV File</h3>
+  <form method="post" enctype="multipart/form-data">
+    <div class="drop-zone" id="drop-zone">
+      {{ icon('upload', 26) }}
+      <p><b>File yahan drag &amp; drop karein</b><br>
+      <span class="muted">or choose a file below (.xlsx or .csv, max 5 MB)</span></p>
+      <input type="file" name="file" id="import-file" accept=".xlsx,.csv" required>
+    </div>
+    <label class="check-line">
+      <input type="checkbox" name="allow_duplicate" value="1">
+      Import again anyway (only if this exact file was imported before
+      and you want it entered a second time)
+    </label>
+    <div class="actions">
+      <button class="btn" type="submit">{{ icon('upload', 16) }}
+        {{ 'Import Sales' if is_sales else 'Import Purchases' }}</button>
+      <a class="btn secondary"
+         href="{{ url_for('sales_import_template' if is_sales else 'purchases_import_template') }}">
+        {{ icon('download', 16) }} Download Template (Excel)</a>
+    </div>
+  </form>
+</div>
+
+<div class="card">
+  <h3>{{ icon('clipboard-list', 17) }} How it works</h3>
+  <ul class="muted import-help">
+    {% if is_sales %}
+    <li>One row per medicine. Rows with the same <b>Bill No</b> become one
+      bill; without Bill No, same <b>Date + Customer</b> = one bill.</li>
+    <li><b>Medicine</b> must already exist (exact name or barcode) —
+      unknown medicine rows are reported, never created. New
+      <b>customers</b> are created automatically; blank Customer =
+      walk-in.</li>
+    <li><b>Qty + Unit</b> (tablet / strip / pack), <b>Price</b> is per
+      that unit; blank Price = normal sale price. Stock is deducted
+      earliest-expiry first (FEFO); expired stock cannot sell.</li>
+    <li><b>Discount</b> and <b>Paid</b> are bill totals — write once per
+      bill (first row). Blank Paid = paid in full; less paid = udhaar
+      on the customer.</li>
+    {% else %}
+    <li>One row per medicine. Rows with the same <b>Bill No</b> become one
+      purchase; without Bill No, same <b>Date + Supplier</b> = one bill.</li>
+    <li>New <b>suppliers</b> and <b>medicines</b> are created
+      automatically (new medicine type = Medical).</li>
+    <li><b>Qty</b> is in smallest units (tablets/bottles);
+      <b>Purchase Price / Sale Price</b> per smallest unit.
+      <b>Expiry</b> is required; blank <b>Batch</b> is saved as
+      IMP-YYYYMMDD.</li>
+    <li><b>Paid</b> is the bill total paid to the supplier — write once
+      per bill (first row). Blank Paid = nothing paid, full amount stays
+      on the supplier ledger.</li>
+    {% endif %}
+    <li>If one bill fails (e.g. not enough stock), only that bill is
+      skipped — other bills import, and every problem is listed with its
+      row number above. The same file cannot be imported twice by
+      mistake.</li>
+  </ul>
+  <p class="muted" style="margin-top:12px"><b>Template columns:</b><br>
+  {{ headers|join(' | ') }}</p>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function(){
+  var zone=document.getElementById('drop-zone');
+  var input=document.getElementById('import-file');
+  if(!zone||!input)return;
+  ['dragenter','dragover'].forEach(function(ev){
+    zone.addEventListener(ev,function(e){e.preventDefault();zone.classList.add('dragging');});});
+  ['dragleave','drop'].forEach(function(ev){
+    zone.addEventListener(ev,function(e){e.preventDefault();zone.classList.remove('dragging');});});
+  zone.addEventListener('drop',function(e){
+    if(e.dataTransfer.files.length){input.files=e.dataTransfer.files;}
+  });
+})();
+</script>
+{% endblock %}

@@ -144,7 +144,8 @@ CREATE TABLE IF NOT EXISTS sales (
   discount_amount {MONEY} NOT NULL DEFAULT 0, total {MONEY} NOT NULL DEFAULT 0,
   paid {MONEY} NOT NULL DEFAULT 0, due {MONEY} NOT NULL DEFAULT 0,
   cogs {MONEY} NOT NULL DEFAULT 0, created_by TEXT DEFAULT '',
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL, edited_at TEXT DEFAULT '',
+  edited_by TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS sale_items (
   id {ID}, sale_id INTEGER NOT NULL, medicine_id INTEGER NOT NULL,
@@ -181,27 +182,42 @@ CREATE TABLE IF NOT EXISTS expenses (
   amount {MONEY} NOT NULL, description TEXT DEFAULT '',
   created_by TEXT DEFAULT '', created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS import_log (
+  id {ID}, kind TEXT NOT NULL, file_hash TEXT NOT NULL,
+  filename TEXT DEFAULT '', imported_by TEXT DEFAULT '',
+  imported_at TEXT NOT NULL, bills_created INTEGER NOT NULL DEFAULT 0,
+  rows_ok INTEGER NOT NULL DEFAULT 0
+);
 """
 
 TABLES = ["users", "settings", "companies", "categories", "medicines", "batches",
           "suppliers", "customers", "purchases", "purchase_items", "sales",
           "sale_items", "sale_returns", "return_items", "supplier_payments",
-          "customer_payments", "expenses"]
+          "customer_payments", "expenses", "import_log"]
+
+
+def _table_columns(conn, table):
+    if conn.pg:
+        return {r["column_name"] for r in conn.fetchall(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name=?", (table,))}
+    return {r["name"] for r in conn.fetchall(f"PRAGMA table_info({table})")}
 
 
 def _migrate(conn):
     """Idempotent column migrations for databases created before a column
     existed. Safe on both SQLite and Postgres."""
-    if conn.pg:
-        cols = {r["column_name"] for r in conn.fetchall(
-            "SELECT column_name FROM information_schema.columns "
-            "WHERE table_name='medicines'")}
-    else:
-        cols = {r["name"] for r in conn.fetchall("PRAGMA table_info(medicines)")}
-    if "med_type" not in cols:
+    if "med_type" not in _table_columns(conn, "medicines"):
         conn.execute(
             "ALTER TABLE medicines ADD COLUMN med_type TEXT NOT NULL "
             "DEFAULT 'Medical'")
+    sales_cols = _table_columns(conn, "sales")
+    if "edited_at" not in sales_cols:
+        conn.execute(
+            "ALTER TABLE sales ADD COLUMN edited_at TEXT DEFAULT ''")
+    if "edited_by" not in sales_cols:
+        conn.execute(
+            "ALTER TABLE sales ADD COLUMN edited_by TEXT DEFAULT ''")
 
 
 def init_db(seed=True):

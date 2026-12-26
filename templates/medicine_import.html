@@ -44,9 +44,17 @@
     <li><b>Stock Qty</b> is in smallest units (tablets, or bottles/vials).
       With stock, <b>Expiry</b> is required and a batch is created
       (Batch No defaults to OPENING). Prices are per smallest unit.</li>
+    <li>A plain medicines list also works — columns like
+      <b>Name, Type, Generic, Strength, Form, Company, Category, Barcode,
+      Rack, Pack Size, Strip Size, Reorder Level, Stock (units)</b>
+      with no prices/expiry. Its stock becomes an <b>OPENING</b> batch
+      with no expiry and price Rs 0 (sellable, sells last); add real
+      prices later through a purchase. Import such a list only once —
+      importing again adds the stock a second time.</li>
     <li>New companies and categories are created automatically. A medicine
-      that already exists (same name + strength + company) is reused and
-      its stock is added as a new batch — no duplicates.</li>
+      that already exists (matched by barcode + name, or name + strength
+      + company) is reused and updated — no duplicates. Same name with a
+      different strength stays a separate medicine.</li>
     <li>If any row is invalid, <b>nothing</b> is imported and the problems
       are listed here with row numbers.</li>
   </ul>

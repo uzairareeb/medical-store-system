@@ -22,7 +22,7 @@
     <nav class="nav">
       <a href="{{ url_for('dashboard') }}" class="{{ 'active' if request.endpoint=='dashboard' }}">{{ icon('layout-dashboard', 18) }}<span>Dashboard</span></a>
       <a href="{{ url_for('pos') }}" class="{{ 'active' if request.endpoint=='pos' }}">{{ icon('scan-barcode', 18) }}<span>POS Sale</span></a>
-      <a href="{{ url_for('sales') }}" class="{{ 'active' if request.endpoint in ('sales','receipt') }}">{{ icon('receipt', 18) }}<span>Sales</span></a>
+      <a href="{{ url_for('sales') }}" class="{{ 'active' if request.endpoint in ('sales','receipt','sale_edit','sales_import') }}">{{ icon('receipt', 18) }}<span>Sales</span></a>
       <a href="{{ url_for('returns') }}" class="{{ 'active' if request.endpoint=='returns' }}">{{ icon('undo-2', 18) }}<span>Sale Returns</span></a>
       <div class="sep">Inventory</div>
       <a href="{{ url_for('medicines') }}" class="{{ 'active' if request.endpoint and 'medicine' in request.endpoint }}">{{ icon('pill', 18) }}<span>Medicines</span></a>

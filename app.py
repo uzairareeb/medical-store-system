@@ -17,12 +17,18 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from medical.core import (SaleError, available_qty, company_stock_stats,
                           create_purchase, create_return, create_sale,
                           customer_balance, customer_ledger, delete_purchase,
-                          update_purchase, days_until, expiry_status, fmt_date,
-                          fmt_rs, money, now_iso, parse_date, sales_profit,
-                          supplier_balance, supplier_ledger, today, today_iso)
+                          update_purchase, update_sale, days_until,
+                          expiry_status, fmt_date, fmt_rs, money, now_iso,
+                          parse_date, sales_profit, supplier_balance,
+                          supplier_ledger, today, today_iso)
 from medical.db import TABLES, get_conn, init_db
-from medical.importer import (EXAMPLE_ROW, TEMPLATE_HEADERS, apply_import,
-                              clear_business_data, parse_rows, read_upload)
+from medical.importer import (EXAMPLE_ROW, PURCHASES_TEMPLATE_HEADERS,
+                              SALES_TEMPLATE_HEADERS, TEMPLATE_HEADERS,
+                              apply_import,
+                              clear_business_data, import_purchases_file,
+                              import_sales_file, parse_rows,
+                              purchases_template_xlsx, read_upload,
+                              sales_template_xlsx)
 
 MED_TYPES = ["Medical", "Vet"]
 
@@ -863,7 +869,9 @@ def create_app(seed=True):
                     continue
                 batches = c.fetchall(
                     "SELECT * FROM batches WHERE medicine_id=? AND qty_units>0 "
-                    "AND expiry_date>=? ORDER BY expiry_date ASC, id ASC",
+                    "AND (expiry_date='' OR expiry_date>=?) "
+                    "ORDER BY CASE WHEN expiry_date='' THEN 1 ELSE 0 END, "
+                    "expiry_date ASC, id ASC",
                     (m["id"], today_iso()))
                 qty = sum(int(b["qty_units"]) for b in batches)
                 out.append({
@@ -958,6 +966,151 @@ def create_app(seed=True):
             return render_template("receipt.html", sale=sale, items=items,
                                    returns=returns, style=style,
                                    autoprint=autoprint)
+        finally:
+            c.close()
+
+    # ---------- Excel auto-import: sales & purchases (Admin) ----------
+    def _txn_import_page(kind):
+        report = None
+        if request.method == "POST":
+            upload = request.files.get("file")
+            if not upload or not upload.filename:
+                flash("Please choose an .xlsx or .csv file.", "error")
+            else:
+                c = conn()
+                try:
+                    fn = (import_sales_file if kind == "sales"
+                          else import_purchases_file)
+                    report = fn(
+                        c, upload.filename, upload.read(),
+                        created_by=session.get("username"),
+                        allow_duplicate=bool(
+                            request.form.get("allow_duplicate")))
+                except ValueError as e:
+                    c.rollback()
+                    flash(str(e), "error")
+                finally:
+                    c.close()
+                if report and not report["duplicate"]:
+                    if report["bills_created"]:
+                        flash(
+                            f"Import complete: {report['bills_created']} "
+                            f"bill(s) created, {report['rows_ok']} row(s) "
+                            "imported"
+                            + (f", {report['rows_failed']} row(s) had "
+                               "problems (see report below)"
+                               if report["rows_failed"] else "")
+                            + ".", "success")
+                    else:
+                        flash("No bills were imported — see the report "
+                              "below.", "error")
+        headers = (SALES_TEMPLATE_HEADERS if kind == "sales"
+                   else PURCHASES_TEMPLATE_HEADERS)
+        return render_template("txn_import.html", kind=kind, report=report,
+                               headers=headers)
+
+    @app.route("/sales/import", methods=["GET", "POST"])
+    @admin_required
+    def sales_import():
+        return _txn_import_page("sales")
+
+    @app.route("/purchases/import", methods=["GET", "POST"])
+    @admin_required
+    def purchases_import():
+        return _txn_import_page("purchases")
+
+    @app.route("/sales/import/template.xlsx")
+    @admin_required
+    def sales_import_template():
+        return Response(
+            sales_template_xlsx(),
+            mimetype="application/vnd.openxmlformats-officedocument"
+                     ".spreadsheetml.sheet",
+            headers={"Content-Disposition":
+                     "attachment; filename=Sales-Import-Template.xlsx"})
+
+    @app.route("/purchases/import/template.xlsx")
+    @admin_required
+    def purchases_import_template():
+        return Response(
+            purchases_template_xlsx(),
+            mimetype="application/vnd.openxmlformats-officedocument"
+                     ".spreadsheetml.sheet",
+            headers={"Content-Disposition":
+                     "attachment; "
+                     "filename=Purchases-Import-Template.xlsx"})
+
+    # ---------- Bill edit (Admin + Cashier: price less at counter) ----------
+    @app.route("/sales/<int:sale_id>/edit", methods=["GET", "POST"])
+    @login_required
+    def sale_edit(sale_id):
+        c = conn()
+        try:
+            sale = c.fetchone(
+                "SELECT s.*, cu.name AS customer_name FROM sales s "
+                "LEFT JOIN customers cu ON cu.id=s.customer_id "
+                "WHERE s.id=?", (sale_id,))
+            if not sale:
+                abort(404)
+            returns = c.fetchall(
+                "SELECT * FROM sale_returns WHERE sale_id=? ORDER BY id",
+                (sale_id,))
+            if request.method == "POST" and not returns:
+                try:
+                    items = []
+                    med_ids = request.form.getlist("medicine_id")
+                    qtys = request.form.getlist("qty_units")
+                    prices = request.form.getlist("price")
+                    for i, mid in enumerate(med_ids):
+                        if not mid:
+                            continue
+                        try:
+                            qty = int(qtys[i]) if i < len(qtys) else 0
+                            price = float(prices[i]) if i < len(prices) else 0
+                        except ValueError:
+                            raise SaleError(
+                                "Quantity must be a whole number and price "
+                                "a number. Nothing was changed.")
+                        items.append({"medicine_id": int(mid),
+                                      "qty_units": qty, "price": price})
+                    customer_id = form_int("customer_id") or None
+                    update_sale(
+                        c, sale_id, items, customer_id=customer_id,
+                        discount_type=request.form.get("discount_type")
+                        or "amount",
+                        discount_value=form_money("discount_value"),
+                        paid=(form_money("paid")
+                              if (request.form.get("paid") or "").strip()
+                              else None),
+                        edited_by=session.get("username"))
+                    c.commit()
+                    flash(f"Bill {sale['invoice_no']} updated — stock, "
+                          "totals and customer balance adjusted. "
+                          "Reprint the receipt if needed.", "success")
+                    return redirect(url_for("receipt", sale_id=sale_id))
+                except (SaleError, ValueError) as e:
+                    c.rollback()
+                    flash(str(e), "error")
+            raw_items = c.fetchall(
+                "SELECT si.medicine_id, m.name AS med_name, m.strength, "
+                "si.sale_price, si.qty_units FROM sale_items si "
+                "JOIN medicines m ON m.id=si.medicine_id "
+                "WHERE si.sale_id=? ORDER BY si.id", (sale_id,))
+            merged_items = {}
+            for i in raw_items:  # batch splits of one line become one row
+                key = (i["medicine_id"], money(i["sale_price"]))
+                if key not in merged_items:
+                    merged_items[key] = {
+                        "medicine_id": i["medicine_id"],
+                        "name": i["med_name"], "strength": i["strength"],
+                        "qty_units": 0, "price": money(i["sale_price"])}
+                merged_items[key]["qty_units"] += int(i["qty_units"])
+            items = list(merged_items.values())
+            return render_template(
+                "bill_edit.html", sale=sale, items=items, returns=returns,
+                customers=c.fetchall(
+                    "SELECT * FROM customers WHERE active=1 OR id=? "
+                    "ORDER BY name", (sale["customer_id"] or -1,)))
         finally:
             c.close()
 

@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Edit Bill {{ sale.invoice_no }}{% endblock %}
+{% block content %}
+<div class="page-head"><div>
+  <h2>{{ icon('pencil', 22) }} Edit Bill</h2>
+  <p>{{ sale.invoice_no }} · {{ fdate(sale.sale_date) }} ·
+     {{ sale.customer_name or 'Walk-in' }}
+     {% if sale.edited_at %}· last edited by {{ sale.edited_by }} at {{ sale.edited_at }}{% endif %}</p></div>
+  <a class="btn secondary" href="{{ url_for('receipt', sale_id=sale.id) }}">
+    {{ icon('receipt', 15) }} Receipt</a>
+</div>
+
+{% if returns %}
+<div class="card import-warn">
+  <h3>{{ icon('triangle-alert', 17) }} This bill cannot be edited</h3>
+  <p class="muted">A sale return has already been recorded against
+    {{ sale.invoice_no }}, so editing is blocked to keep stock and
+    udhaar exact. Nothing can be changed on this bill.</p>
+  <div class="actions">
+    <a class="btn secondary" href="{{ url_for('receipt', sale_id=sale.id) }}">
+      {{ icon('receipt', 16) }} Back to Receipt</a>
+    <a class="btn secondary" href="{{ url_for('sales') }}">
+      {{ icon('arrow-left', 16) }} Sales List</a>
+  </div>
+</div>
+{% else %}
+<form method="post" id="bill-edit-form">
+<div class="pos-grid">
+  <div class="card">
+    <h3>{{ icon('receipt', 17) }} Bill Items</h3>
+    <p class="muted">Price less karna ho to Price change karein. Qty aur
+      Price smallest unit (tablet/bottle) mein hain. Item hatane ke liye
+      × dabayein.</p>
+    <div class="bill-edit-head"><span>Medicine</span><span>Qty</span>
+      <span>Price (Rs)</span><span>Amount</span><span></span></div>
+    <div id="edit-items">
+      {% for i in items %}
+      <div class="bill-edit-line">
+        <div class="be-name"><b>{{ i.name }}</b> {{ i.strength or '' }}
+          <input type="hidden" name="medicine_id" value="{{ i.medicine_id }}"></div>
+        <input type="number" name="qty_units" min="1" step="1"
+               value="{{ i.qty_units }}" class="be-qty" aria-label="Quantity">
+        <input type="number" name="price" min="0" step="0.01"
+               value="{{ '%.2f'|format(i.price) }}" class="be-price" aria-label="Price">
+        <b class="be-amount">Rs 0.00</b>
+        <button class="btn small danger be-remove" type="button" aria-label="Remove item">
+          {{ icon('x', 15) }}</button>
+      </div>
+      {% endfor %}
+    </div>
+    <p class="empty" id="edit-empty" style="display:none">
+      No items — add a medicine from search.</p>
+
+    <div class="field" style="margin-top:16px">
+      <label>{{ icon('search', 15) }} Add Medicine</label>
+      <input id="edit-search" placeholder="Type name, generic, or scan barcode…"
+             autocomplete="off">
+    </div>
+    <div class="search-results" id="edit-results"></div>
+  </div>
+
+  <div class="card">
+    <h3>{{ icon('wallet', 17) }} Bill Totals</h3>
+    <div class="field"><label>Customer (required only for udhaar)</label>
+      <select name="customer_id" id="edit-customer">
+        <option value="">Walk-in Customer</option>
+        {% for cu in customers %}
+        <option value="{{ cu.id }}" {{ 'selected' if sale.customer_id == cu.id }}>
+          {{ cu.name }}{% if cu.phone %} · {{ cu.phone }}{% endif %}</option>
+        {% endfor %}
+      </select></div>
+    <div class="row">
+      <div class="field"><label>Discount Type</label>
+        <select name="discount_type" id="edit-discount-type">
+          <option value="amount" {{ 'selected' if sale.discount_type != 'percent' }}>Rs Amount</option>
+          <option value="percent" {{ 'selected' if sale.discount_type == 'percent' }}>Percent %</option>
+        </select></div>
+      <div class="field"><label>Discount</label>
+        <input name="discount_value" id="edit-discount" type="number"
+               step="0.01" min="0" value="{{ '%.2f'|format(sale.discount_value|float) }}"></div>
+      <div class="field"><label>Paid Amount (Rs)</label>
+        <input name="paid" id="edit-paid" type="number" step="0.01" min="0"
+               value="{{ '%.2f'|format(sale.paid|float) }}"></div>
+    </div>
+    <div class="totals">
+      <div><span>Subtotal</span><span id="edit-subtotal">Rs 0.00</span></div>
+      <div><span>Discount</span><span id="edit-discount-amt">Rs 0.00</span></div>
+      <div class="grand"><span>Total</span><span id="edit-grand">Rs 0.00</span></div>
+      <div><span id="edit-balance-label">Udhaar (due)</span>
+        <span id="edit-balance">Rs 0.00</span></div>
+    </div>
+    <p class="muted">Invoice number same rahega. Save karne par stock,
+      profit aur customer udhaar automatic theek ho jayega.</p>
+    <button class="btn" type="submit" style="width:100%;padding:13px;font-size:16px">
+      {{ icon('save', 17) }} Save Bill</button>
+    <a class="btn secondary" href="{{ url_for('receipt', sale_id=sale.id) }}"
+       style="width:100%;margin-top:9px">{{ icon('x', 16) }} Cancel</a>
+  </div>
+</div>
+</form>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if not returns %}
+<script>
+const $=id=>document.getElementById(id);
+const fmt=n=>'Rs '+n.toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
+let searchTimer=null;
+
+function recalc(){
+  let subtotal=0, count=0;
+  document.querySelectorAll('.bill-edit-line').forEach(line=>{
+    const qty=+line.querySelector('.be-qty').value||0;
+    const price=+line.querySelector('.be-price').value||0;
+    line.querySelector('.be-amount').textContent=fmt(qty*price);
+    subtotal+=qty*price; count++;
+  });
+  $('edit-empty').style.display=count?'none':'block';
+  const dv=+$('edit-discount').value||0;
+  const disc=$('edit-discount-type').value==='percent'?subtotal*dv/100:dv;
+  const total=Math.max(subtotal-disc,0);
+  $('edit-subtotal').textContent=fmt(subtotal);
+  $('edit-discount-amt').textContent='- '+fmt(Math.min(disc,subtotal));
+  $('edit-grand').textContent=fmt(total);
+  const paid=$('edit-paid').value===''?total:(+$('edit-paid').value||0);
+  const due=total-Math.min(paid,total);
+  $('edit-balance-label').textContent=due>0?'Udhaar (due)':'Paid in full';
+  $('edit-balance').textContent=fmt(due);
+}
+function wireLine(line){
+  line.querySelectorAll('input').forEach(inp=>inp.addEventListener('input',recalc));
+  line.querySelector('.be-remove').onclick=()=>{line.remove();recalc();};
+}
+document.querySelectorAll('.bill-edit-line').forEach(wireLine);
+['edit-discount','edit-discount-type','edit-paid'].forEach(
+  id=>$(id).addEventListener('input',recalc));
+
+function addItem(m){
+  // Same medicine + same price already on the bill: just qty +1.
+  let found=null;
+  document.querySelectorAll('.bill-edit-line').forEach(line=>{
+    const mid=line.querySelector('input[name=medicine_id]').value;
+    const price=+line.querySelector('.be-price').value||0;
+    if(+mid===m.id && Math.abs(price-m.sale_price)<0.005) found=line;
+  });
+  if(found){
+    const q=found.querySelector('.be-qty');
+    q.value=(+q.value||0)+1; recalc(); return;
+  }
+  const line=document.createElement('div');
+  line.className='bill-edit-line';
+  line.innerHTML=`<div class="be-name"><b></b> <span class="be-strength"></span>
+      <input type="hidden" name="medicine_id" value="${m.id}"></div>
+    <input type="number" name="qty_units" min="1" step="1" value="1" class="be-qty" aria-label="Quantity">
+    <input type="number" name="price" min="0" step="0.01" value="${m.sale_price.toFixed(2)}" class="be-price" aria-label="Price">
+    <b class="be-amount"></b>
+    <button class="btn small danger be-remove" type="button" aria-label="Remove item">
+      <svg class="lucide" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><use href="#i-x"></use></svg></button>`;
+  line.querySelector('.be-name b').textContent=m.name;
+  line.querySelector('.be-strength').textContent=m.strength||'';
+  $('edit-items').appendChild(line);
+  wireLine(line); recalc();
+}
+async function search(q){
+  const res=await fetch('/api/medicines/search?q='+encodeURIComponent(q));
+  const meds=await res.json();
+  const box=$('edit-results');
+  if(!q){box.innerHTML='';return;}
+  if(!meds.length){box.innerHTML='<p class="empty">No medicine found.</p>';return;}
+  box.innerHTML='';
+  meds.forEach(m=>{
+    const row=document.createElement('div'); row.className='med-row';
+    const left=document.createElement('div');
+    const name=document.createElement('span'); name.className='name';
+    name.textContent=m.name+' '+(m.strength||'');
+    const sub=document.createElement('div'); sub.className='muted';
+    sub.textContent=(m.type||'Medical')+' · '+(m.generic||'')+' · '+(m.company||'');
+    left.append(name,sub);
+    const right=document.createElement('div'); right.style.textAlign='right';
+    right.innerHTML='<b>'+fmt(m.sale_price)+'</b>/unit';
+    const stock=document.createElement('div'); stock.className='muted';
+    stock.textContent=m.stock+' units in stock';
+    right.appendChild(stock);
+    row.append(left,right);
+    row.onclick=()=>addItem(m);
+    box.appendChild(row);
+  });
+}
+$('edit-search').addEventListener('input',e=>{
+  clearTimeout(searchTimer);
+  searchTimer=setTimeout(()=>search(e.target.value.trim()),180);});
+recalc();
+</script>
+{% endif %}
+{% endblock %}
